@@ -10,12 +10,10 @@ pub enum PageEnum {
 
 pub struct Args {
     pub page: Option<PageEnum>,
-    pub close_event: Option<String>,
 }
 
 pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let mut page = None;
-    let mut close_event = None;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -34,18 +32,9 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
                 });
             }
 
-            "--close-event" => {
-                let value = args
-                    .next()
-                    .filter(|v| !v.is_empty())
-                    .with_context(|| format!("missing value for {arg}"))?;
-
-                close_event = Some(value);
-            }
-
             _ => bail!("unknown argument: {}", arg),
         }
     }
 
-    Ok(Args { page, close_event })
+    Ok(Args { page })
 }

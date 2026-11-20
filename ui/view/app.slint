@@ -1,3 +1,4 @@
+import { Palette } from "std-widgets.slint";
 import { AboutWindow } from "about.slint";
 import { MacAddressWindow } from "mac_address.slint";
 import { RouteManagerWindow } from "route_manager.slint";
@@ -8,7 +9,7 @@ import { Theme } from "../theme.slint";
 import { ConfigStore, DisplayMode, SnapMode } from "../config_store.slint";
 import { DiskIoEntry, DiskMenuEntry, NetworkAdapterEntry, PortProxyEntry, RouteEntry, RuntimeStore } from "../runtime_store.slint";
 
-export { AboutWindow, MacAddressWindow, PortProxyWindow, RouteManagerWindow, ConfigStore, DiskIoEntry, DiskMenuEntry, NetworkAdapterEntry, PortProxyEntry, RouteEntry, RuntimeStore, DisplayMode, SnapMode, Theme }
+export { AboutWindow, MacAddressWindow, PortProxyWindow, RouteManagerWindow, ConfigStore, DiskIoEntry, DiskMenuEntry, NetworkAdapterEntry, PortProxyEntry, RouteEntry, RuntimeStore, DisplayMode, SnapMode, Theme, Palette }
 
 export component AppWindow inherits Window {
     title: "Meter RS";

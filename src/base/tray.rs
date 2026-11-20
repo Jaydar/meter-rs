@@ -4,13 +4,9 @@ use tray_icon::menu::{CheckMenuItem, ContextMenu, IsMenuItem, Menu, MenuEvent, M
 use slint::{ComponentHandle, Model, ModelRc};
 use tracing::error;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use windows::{
-    Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA},
-    core::s,
-};
 
 use crate::{
-    _main_hwnd, task, tools, ui, view::{self, ViewTrait}
+    task, win32, ui, view::{self, ViewTrait}
 };
 
 thread_local! {
@@ -18,14 +14,14 @@ thread_local! {
     static _event_timer: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
-pub fn setup(_hwnd: usize) {
+pub fn setup() {
     let result = slint::invoke_from_event_loop(|| {
         _tray.with(|tray| {
             if tray.borrow().is_some() {
                 return;
             }
 
-            apply_windows_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
+            win32::set_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
             let menu = build_menu();
             let icon = tray_icon_image();
             let icon = match icon {
@@ -77,29 +73,6 @@ fn tray_icon_image() -> Result<Icon, tray_icon::BadIcon> {
     Icon::from_rgba(pixmap.data().to_vec(), 32, 32)
 }
 
-fn apply_windows_menu_theme(theme_mode: ui::ThemeMode) {
-    unsafe {
-        let Ok(module) = LoadLibraryA(s!("uxtheme.dll")) else {
-            return;
-        };
-        type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
-        type FlushMenuThemes = unsafe extern "system" fn();
-        let mode = match theme_mode {
-            ui::ThemeMode::System => 1,
-            ui::ThemeMode::Dark => 2,
-            ui::ThemeMode::Light => 3,
-        };
-        if let Some(handle) = GetProcAddress(module, windows::core::PCSTR(135usize as _)) {
-            let set_preferred_app_mode: SetPreferredAppMode = std::mem::transmute(handle);
-            set_preferred_app_mode(mode);
-        }
-        if let Some(handle) = GetProcAddress(module, windows::core::PCSTR(136usize as _)) {
-            let flush_menu_themes: FlushMenuThemes = std::mem::transmute(handle);
-            flush_menu_themes();
-        }
-    }
-}
-
 fn handle_menu_event(id: &str) {
     if let Some(disk_id) = id.strip_prefix("disk:") {
         toggle_disk(disk_id.into());
@@ -133,43 +106,30 @@ fn handle_menu_event(id: &str) {
         "mouse_passthrough" => set_mouse_passthrough(!config_store.get_mouse_passthrough()),
         "prevent_sleep" => set_prevent_sleep(!config_store.get_prevent_sleep()),
         "auto_start" => set_auto_start(!config_store.get_auto_start()),
-        "turn_off_display" => tools::turn_off_display(),
-        "restart_explorer" => tools::restart_explorer(),
-        "clean_memory" => tools::clean_memory(),
+        "turn_off_display" => win32::turn_off_display(),
+        "restart_explorer" => win32::restart_explorer(),
+        "clean_memory" => win32::clean_memory(),
         "mac_address" => {
-            if tools::is_admin() {
-                if let Err(err) = ui::open_view::<view::MacAddressView>() {
-                    error!("{}", err);
-                }
-            } else if let Err(err) = tools::run_as_admin_open_page("mac") {
+            if let Err(err) = ui::use_view::<view::MacAddressView>().show() {
                 error!("{}", err);
             }
         }
         "route_manager" => {
-            if tools::is_admin() {
-                if let Err(err) = ui::open_view::<view::RouteManagerView>() {
-                    error!("{}", err);
-                }
-            } else if let Err(err) = tools::run_as_admin_open_page("route") {
+            if let Err(err) = ui::use_view::<view::RouteManagerView>().show() {
                 error!("{}", err);
             }
         }
         "port_proxy" => {
-            if tools::is_admin() {
-                if let Err(err) = ui::open_view::<view::PortProxyView>() {
-                    error!("{}", err);
-                }
-            } else if let Err(err) = tools::run_as_admin_open_page("port") {
+            if let Err(err) = ui::use_view::<view::PortProxyView>().show() {
                 error!("{}", err);
             }
         }
         "about" => {
-            if let Err(err) = ui::open_view::<view::AboutView>() {
+            if let Err(err) = ui::use_view::<view::AboutView>().show() {
                 error!("{}", err);
             }
         }
         "quit" => {
-            tools::close_pages();
             let _ = slint::quit_event_loop();
         }
         _ => {}
@@ -270,12 +230,12 @@ fn disk_menu(runtime_store: &ui::RuntimeStore) -> Submenu {
 }
 
 pub(crate) fn show_context_menu() {
-    let hwnd = _main_hwnd.load(std::sync::atomic::Ordering::Relaxed);
+    let hwnd = win32::MAIN_HWND.load(std::sync::atomic::Ordering::Relaxed);
     if hwnd == 0 {
         return;
     }
 
-    apply_windows_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
+    win32::set_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
     let menu = build_menu();
     unsafe {
         menu.show_context_menu_for_hwnd(hwnd as isize, None);
@@ -285,7 +245,7 @@ pub(crate) fn show_context_menu() {
 fn sync_tray() {
     _tray.with(|tray| {
         if let Some(tray_icon) = tray.borrow().as_ref() {
-            apply_windows_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
+            win32::set_menu_theme(ui::use_view::<view::AppView>().ui.global::<ui::ConfigStore>().get_theme_mode());
             tray_icon.set_menu(Some(Box::new(build_menu())));
         }
     });
@@ -293,9 +253,8 @@ fn sync_tray() {
 
 pub(crate) fn set_theme(theme_mode: ui::ThemeMode) {
     let app_view = ui::use_view::<view::AppView>();
-    app_view.ui.global::<ui::ConfigStore>().set_theme_mode(theme_mode);
-    app_view.ui.global::<ui::Theme>().set_mode(theme_mode);
-    apply_windows_menu_theme(theme_mode);
+    ui::update_theme(theme_mode);
+    win32::set_menu_theme(theme_mode);
     crate::base::config::save(&app_view.ui);
     sync_tray();
 }
@@ -353,9 +312,9 @@ pub(crate) fn set_display_mode(value: ui::DisplayMode) {
 pub(crate) fn set_mouse_passthrough(value: bool) {
     let app_view = ui::use_view::<view::AppView>();
     app_view.ui.global::<ui::ConfigStore>().set_mouse_passthrough(value);
-    let hwnd = _main_hwnd.load(std::sync::atomic::Ordering::Relaxed);
+    let hwnd = win32::MAIN_HWND.load(std::sync::atomic::Ordering::Relaxed);
     if hwnd != 0 {
-        tools::set_mouse_passthrough(hwnd, value);
+        win32::set_mouse_passthrough(hwnd, value);
     }
     crate::base::config::save(&app_view.ui);
     sync_tray();
@@ -364,14 +323,14 @@ pub(crate) fn set_mouse_passthrough(value: bool) {
 pub(crate) fn set_prevent_sleep(value: bool) {
     let app_view = ui::use_view::<view::AppView>();
     app_view.ui.global::<ui::ConfigStore>().set_prevent_sleep(value);
-    tools::set_prevent_sleep(value);
+    win32::set_prevent_sleep(value);
     crate::base::config::save(&app_view.ui);
     sync_tray();
 }
 
 pub(crate) fn set_auto_start(value: bool) {
     let app_view = ui::use_view::<view::AppView>();
-    tools::set_auto_start(value);
+    win32::set_auto_start(value);
     app_view.ui.global::<ui::ConfigStore>().set_auto_start(value);
     sync_tray();
 }

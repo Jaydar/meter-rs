@@ -13,8 +13,9 @@ import { IconButton } from "widget/icon_button.slint";
 
 export component RouteManagerWindow inherits Page {
     title: "路由管理";
-    preferred-width: 600px;
-    preferred-height: 500px;
+    icon: @image-url("../assets/icon.svg");
+    width: 600px;
+    height: 400px;
     background: Palette.background;
 
     in-out property <[RouteEntry]> routes: [];

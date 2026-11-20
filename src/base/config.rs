@@ -140,7 +140,7 @@ pub fn load(view: &ui::AppWindow) {
     view.global::<ui::Theme>().set_mode(theme_mode);
     config_store.set_mouse_passthrough(settings.mouse_passthrough);
     config_store.set_prevent_sleep(settings.prevent_sleep);
-    crate::tools::set_prevent_sleep(settings.prevent_sleep);
+    crate::win32::set_prevent_sleep(settings.prevent_sleep);
     config_store.set_always_on_top(settings.always_on_top);
     view.set_always_on_top_state(settings.always_on_top);
     config_store.set_snap_to_edge(settings.snap_to_edge);

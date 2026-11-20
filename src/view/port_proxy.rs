@@ -1,9 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use slint::{ComponentHandle, ModelRc};
-use std::sync::atomic::Ordering;
 use tracing::error;
 
-use crate::{_main_hwnd, tools, ui, view::ViewTrait};
+use crate::{logic, ui, view::ViewTrait, win32};
 
 pub struct PortProxyView {
     pub ui: ui::PortProxyWindow,
@@ -11,25 +10,20 @@ pub struct PortProxyView {
 
 impl ViewTrait for PortProxyView {
     fn new() -> Self {
-        let ui = match ui::PortProxyWindow::new().context("create PortProxyWindow failed") {
-            Ok(ui) => ui,
-            Err(err) => panic!("{}", err),
-        };
+        let ui = ui::PortProxyWindow::new().expect("create PortProxyWindow failed");
         Self { ui }.bind_event()
     }
 
-    fn show(&self, _extra: Option<&dyn std::any::Any>) -> Result<()> {
+    fn show(&self) -> Result<()> {
         let app_view = ui::use_view::<crate::view::AppView>();
         let theme_mode = app_view.ui.global::<ui::ConfigStore>().get_theme_mode();
-        self.ui.global::<ui::ConfigStore>().set_theme_mode(theme_mode);
-        self.ui.global::<ui::Theme>().set_mode(theme_mode);
+        self.set_theme(theme_mode);
         self.ui.set_loading_visible(true);
-        let _ = self.ui.show();
-        self.set_position();
-        super::setup_page_window(&self.ui);
+        self.ui.show()?;
+        win32::center_window(&self.ui);
         let weak = self.ui.as_weak();
         let _ = tokio::spawn(async move {
-            let port_proxies = tools::port_proxies_async().await;
+            let port_proxies = logic::port_proxies_async().await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
                     return;
@@ -50,34 +44,24 @@ impl ViewTrait for PortProxyView {
         Ok(())
     }
 
-    fn hide(&self) {
-        let _ = self.ui.hide();
+    fn set_theme(&self, theme_mode: ui::ThemeMode) {
+        ui::set_theme(&self.ui, theme_mode);
     }
 
-    fn set_position(&self) {
-        let hwnd = _main_hwnd.load(Ordering::Relaxed);
-        let hwnd = if hwnd == 0 { tools::get_hwnd_by_window_handle(&self.ui).map(|hwnd| hwnd.0 as usize).unwrap_or(0) } else { hwnd };
-        let Some((wa_left, wa_top, wa_right, wa_bottom)) = tools::get_work_area(hwnd) else {
-            return;
-        };
-        let size = self.ui.window().size();
-        let width = size.width as i32;
-        let height = size.height as i32;
-        self.ui.window().set_position(slint::PhysicalPosition::new((wa_left + (wa_right - wa_left - width) / 2).clamp(wa_left, wa_right - width), (wa_top + (wa_bottom - wa_top - height) / 2).clamp(wa_top, wa_bottom - height)));
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
     }
+}
 
+impl PortProxyView {
+    /// 绑定页面回调，后台任务完成后回到 UI 线程更新界面。
     fn bind_event(self) -> Self {
-        self.ui.window().on_close_requested(|| {
-            if std::env::args().any(|arg| arg == "--page") {
-                std::process::exit(0);
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
+        self.ui.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
         self.ui.on_add_port_proxy(|proxy_type, listen_address, listen_port, connect_address, connect_port| {
             let weak = ui::use_view::<crate::view::PortProxyView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::add_port_proxy_async(proxy_type.to_string(), listen_address.to_string(), listen_port.to_string(), connect_address.to_string(), connect_port.to_string()).await;
-                let port_proxies = if result.is_ok() { tools::port_proxies_async().await } else { Ok(Vec::new()) };
+                let result = logic::add_port_proxy_async(proxy_type.to_string(), listen_address.to_string(), listen_port.to_string(), connect_address.to_string(), connect_port.to_string()).await;
+                let port_proxies = if result.is_ok() { logic::port_proxies_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -100,12 +84,8 @@ impl ViewTrait for PortProxyView {
         self.ui.on_edit_port_proxy(|old_proxy_type, old_listen_address, old_listen_port, proxy_type, listen_address, listen_port, connect_address, connect_port| {
             let weak = ui::use_view::<crate::view::PortProxyView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::delete_port_proxy_async(old_proxy_type.to_string(), old_listen_address.to_string(), old_listen_port.to_string()).await;
-                let result = match result {
-                    Ok(()) => tools::add_port_proxy_async(proxy_type.to_string(), listen_address.to_string(), listen_port.to_string(), connect_address.to_string(), connect_port.to_string()).await,
-                    Err(err) => Err(err),
-                };
-                let port_proxies = if result.is_ok() { tools::port_proxies_async().await } else { Ok(Vec::new()) };
+                let result = logic::edit_port_proxy_async(old_proxy_type.to_string(), old_listen_address.to_string(), old_listen_port.to_string(), proxy_type.to_string(), listen_address.to_string(), listen_port.to_string(), connect_address.to_string(), connect_port.to_string()).await;
+                let port_proxies = if result.is_ok() { logic::port_proxies_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -124,8 +104,8 @@ impl ViewTrait for PortProxyView {
         self.ui.on_delete_port_proxy(|proxy_type, listen_address, listen_port| {
             let weak = ui::use_view::<crate::view::PortProxyView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::delete_port_proxy_async(proxy_type.to_string(), listen_address.to_string(), listen_port.to_string()).await;
-                let port_proxies = if result.is_ok() { tools::port_proxies_async().await } else { Ok(Vec::new()) };
+                let result = logic::delete_port_proxy_async(proxy_type.to_string(), listen_address.to_string(), listen_port.to_string()).await;
+                let port_proxies = if result.is_ok() { logic::port_proxies_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -141,7 +121,7 @@ impl ViewTrait for PortProxyView {
         self.ui.on_reset_port_proxies(|| {
             let weak = ui::use_view::<crate::view::PortProxyView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::reset_port_proxies_async().await;
+                let result = logic::reset_port_proxies_async().await;
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -160,17 +140,20 @@ impl ViewTrait for PortProxyView {
         self
     }
 
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+    /// 将业务规则转换为页面列表数据。
+    fn set_proxy_models(ui: &ui::PortProxyWindow, port_proxies: &[logic::PortProxyEntry]) {
+        let entries = port_proxies.iter().map(|proxy| ui::PortProxyEntry {
+            proxy_type: proxy.proxy_type.clone().into(),
+            listen_address: proxy.listen_address.clone().into(),
+            listen_port: proxy.listen_port.clone().into(),
+            connect_address: proxy.connect_address.clone().into(),
+            connect_port: proxy.connect_port.clone().into(),
+        }).collect::<Vec<_>>();
+        ui.set_port_proxies(ModelRc::from(entries.as_slice()));
     }
-}
 
-impl PortProxyView {
-    fn set_proxy_models(ui: &ui::PortProxyWindow, port_proxies: &[tools::PortProxyEntry]) {
-        ui.set_port_proxies(ModelRc::from(port_proxies.iter().map(|port_proxy| ui::PortProxyEntry { proxy_type: port_proxy.proxy_type.clone().into(), listen_address: port_proxy.listen_address.clone().into(), listen_port: port_proxy.listen_port.clone().into(), connect_address: port_proxy.connect_address.clone().into(), connect_port: port_proxy.connect_port.clone().into() }).collect::<Vec<_>>().as_slice()));
-    }
-
-    fn update_port_proxies(ui: &ui::PortProxyWindow, port_proxies: Result<Vec<tools::PortProxyEntry>>) {
+    /// 刷新端口转发列表，失败时清空旧数据并显示错误。
+    fn update_port_proxies(ui: &ui::PortProxyWindow, port_proxies: Result<Vec<logic::PortProxyEntry>>) {
         match port_proxies {
             Ok(port_proxies) => {
                 Self::set_proxy_models(ui, &port_proxies);

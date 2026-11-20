@@ -1,78 +1,68 @@
-use anyhow::{Context, Result};
-use i_slint_backend_winit::WinitWindowAccessor;
-use slint::ComponentHandle;
 use std::sync::atomic::Ordering;
-use tracing::error;
-use winit::platform::windows::WindowAttributesExtWindows;
 
-use crate::{_main_hwnd, base, task, tools, ui, view::ViewTrait};
+use anyhow::Result;
+use slint::ComponentHandle;
+
+use crate::{base, task, ui, view::ViewTrait, win32};
 
 pub struct AppView {
     pub ui: ui::AppWindow,
 }
 
-impl AppView {
-    pub fn init_backend(is_app: bool) -> Result<()> {
-        let mut backend = i_slint_backend_selector::api::BackendSelector::new();
-        if is_app {
-            backend = backend.with_winit_window_attributes_hook(|attr| attr.with_skip_taskbar(true));
-        }
-        backend.select()?;
-        Ok(())
-    }
-}
-
 impl ViewTrait for AppView {
     fn new() -> Self {
-        let ui = match ui::AppWindow::new().context("create AppWindow failed") {
-            Ok(ui) => ui,
-            Err(err) => panic!("{}", err),
-        };
+        let ui = ui::AppWindow::new().expect("create AppWindow failed");
         Self { ui }.bind_event()
     }
 
-    fn show(&self, _extra: Option<&dyn std::any::Any>) -> Result<()> {
+    fn show(&self) -> Result<()> {
         crate::base::config::load(&self.ui);
         self.ui.show()?;
         self.set_position();
-        let hwnd = _main_hwnd.load(Ordering::Relaxed);
+        let hwnd = win32::MAIN_HWND.load(Ordering::Relaxed);
         if hwnd != 0 && self.ui.global::<ui::ConfigStore>().get_mouse_passthrough() {
-            tools::set_mouse_passthrough(hwnd, true);
+            win32::set_mouse_passthrough(hwnd, true);
         }
-        self.ui.global::<ui::ConfigStore>().set_auto_start(tools::is_auto_start());
+        self.ui.global::<ui::ConfigStore>().set_auto_start(win32::is_auto_start());
         task::start_monitor(&self.ui);
-        slint::run_event_loop()?;
         Ok(())
     }
 
-    fn hide(&self) {
-        let _ = self.ui.hide();
+    fn set_theme(&self, theme_mode: ui::ThemeMode) {
+        self.ui.global::<ui::ConfigStore>().set_theme_mode(theme_mode);
+        self.ui.global::<ui::Theme>().set_mode(theme_mode);
     }
 
-    fn close(&self) {
-        let _ = slint::quit_event_loop();
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
     }
+}
 
-    fn set_position(&self) {
+impl AppView {
+    /// 布局更新后隐藏 App 任务栏入口，并将窗口放到工作区右下角。
+    pub fn set_position(&self) {
         let weak = self.ui.as_weak();
 
-        let result = slint::spawn_local(async move {
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
 
-            if ui.window().winit_window().await.is_ok() {
-                let hwnd = _main_hwnd.load(Ordering::Relaxed);
+            {
+                let hwnd = win32::MAIN_HWND.load(Ordering::Relaxed);
                 if hwnd == 0 {
                     return;
                 }
-
-                if ui.global::<ui::ConfigStore>().get_mouse_passthrough() {
-                    tools::set_mouse_passthrough(hwnd, true);
+                if let Err(err) = win32::hide_app_taskbar(hwnd) {
+                    tracing::error!("hide App taskbar entry failed: {}", err);
                 }
 
-                if let Some((wa_left, wa_top, wa_right, wa_bottom)) = tools::get_work_area(hwnd) {
-                    if let Some(taskbar_height) = tools::get_taskbar_height(hwnd) {
+                if ui.global::<ui::ConfigStore>().get_mouse_passthrough() {
+                    win32::set_mouse_passthrough(hwnd, true);
+                }
+
+                if let Some((wa_left, wa_top, wa_right, wa_bottom)) = win32::get_work_area(hwnd) {
+                    if let Some(taskbar_height) = win32::get_taskbar_height(hwnd) {
                         let scale_factor = ui.window().scale_factor();
                         ui.global::<ui::RuntimeStore>().set_taskbar_height(((taskbar_height as f32 - 6.0).max(1.0)) / scale_factor);
                     }
@@ -85,11 +75,9 @@ impl ViewTrait for AppView {
                 }
             }
         });
-        if let Err(err) = result {
-            error!("spawn app position task failed: {}", err);
-        }
     }
 
+    /// 绑定拖动、吸附和右键菜单事件。
     fn bind_event(self) -> Self {
         let weak = self.ui.as_weak();
 
@@ -115,17 +103,17 @@ impl ViewTrait for AppView {
                         return;
                     }
                     let window = view_inst.window();
-                    let hwnd = _main_hwnd.load(Ordering::Relaxed);
+                    let hwnd = win32::MAIN_HWND.load(Ordering::Relaxed);
                     if hwnd == 0 {
                         return;
                     }
-                    if let Some(size) = base::tools::get_size(hwnd) {
+                    if let Some(size) = win32::get_size(hwnd) {
                         let cur_x = size.0;
                         let cur_y = size.1;
                         let width = size.2 - size.0;
                         let height = size.3 - size.1;
 
-                        let snap_area = if view_inst.global::<ui::ConfigStore>().get_snap_mode() == ui::SnapMode::FullScreen { base::tools::get_monitor_area(hwnd) } else { base::tools::get_work_area(hwnd) };
+                        let snap_area = if view_inst.global::<ui::ConfigStore>().get_snap_mode() == ui::SnapMode::FullScreen { win32::get_monitor_area(hwnd) } else { win32::get_work_area(hwnd) };
                         if let Some((wa_left, wa_top, wa_right, wa_bottom)) = snap_area {
                             let mut target_x = cur_x;
                             let mut target_y = cur_y;
@@ -154,10 +142,6 @@ impl ViewTrait for AppView {
 
         self.ui.on_show_context_menu(|| base::tray::show_context_menu());
 
-        self
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
         self
     }
 }

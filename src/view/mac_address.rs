@@ -1,9 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use slint::{ComponentHandle, ModelRc};
-use std::sync::atomic::Ordering;
 use tracing::error;
 
-use crate::{_main_hwnd, tools, ui, view::ViewTrait};
+use crate::{logic, ui, view::ViewTrait, win32};
 
 pub struct MacAddressView {
     pub ui: ui::MacAddressWindow,
@@ -12,33 +11,28 @@ pub struct MacAddressView {
 impl ViewTrait for MacAddressView {
 
     fn new() -> Self {
-        let ui = match ui::MacAddressWindow::new().context("create MacAddressWindow failed") {
-            Ok(ui) => ui,
-            Err(err) => panic!("{}", err),
-        };
+        let ui = ui::MacAddressWindow::new().expect("create MacAddressWindow failed");
         Self { ui }.bind_event()
     }
 
-    fn show(&self, _extra: Option<&dyn std::any::Any>) -> Result<()> {
+    fn show(&self) -> Result<()> {
         let app_view = ui::use_view::<crate::view::AppView>();
         let app_store = app_view.ui.global::<ui::ConfigStore>();
         let theme_mode = app_store.get_theme_mode();
-        self.ui.global::<ui::ConfigStore>().set_theme_mode(theme_mode);
-        self.ui.global::<ui::Theme>().set_mode(theme_mode);
+        self.set_theme(theme_mode);
         self.ui.set_loading_visible(true);
-        let _ = self.ui.show();
-        self.set_position();
-        super::setup_page_window(&self.ui);
+        self.ui.show()?;
+        win32::center_window(&self.ui);
         let weak = self.ui.as_weak();
         let _ = tokio::spawn(async move {
-            let adapters = tools::network_adapters_async().await;
+            let adapters = logic::network_adapters_async().await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
                 match adapters {
                     Ok(adapters) => {
-                        let entries = adapters.iter().map(|adapter| ui::NetworkAdapterEntry { id: adapter.id.clone().into(), name: adapter.name.clone().into(), interface_index: adapter.interface_index.clone().into(), gateway: adapter.gateway.clone().into(), current_mac: adapter.current_mac.clone().into(), mac: adapter.mac.clone().into() }).collect::<Vec<_>>();
+                        let entries = adapters.iter().map(ui::NetworkAdapterEntry::from).collect::<Vec<_>>();
                         let names = adapters.iter().map(|adapter| adapter.name.clone().into()).collect::<Vec<slint::SharedString>>();
                         ui.set_adapters(ModelRc::from(entries.as_slice()));
                         ui.set_adapter_names(ModelRc::from(names.as_slice()));
@@ -56,44 +50,24 @@ impl ViewTrait for MacAddressView {
         Ok(())
     }
 
-    fn hide(&self) {
-        let _ = self.ui.hide();
+    fn set_theme(&self, theme_mode: ui::ThemeMode) {
+        ui::set_theme(&self.ui, theme_mode);
     }
 
-    fn close(&self) {
-        self.ui.invoke_close_mac_address();
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
     }
+}
 
-    fn set_position(&self) {
-        let hwnd = _main_hwnd.load(Ordering::Relaxed);
-        let hwnd = if hwnd == 0 { tools::get_hwnd_by_window_handle(&self.ui).map(|hwnd| hwnd.0 as usize).unwrap_or(0) } else { hwnd };
-        if hwnd == 0 {
-            return;
-        }
-        let Some((wa_left, wa_top, wa_right, wa_bottom)) = tools::get_work_area(hwnd) else {
-            return;
-        };
-
-        let size = self.ui.window().size();
-        let width = size.width as i32;
-        let height = size.height as i32;
-        let x = (wa_left + (wa_right - wa_left - width) / 2).clamp(wa_left, wa_right - width);
-        let y = (wa_top + (wa_bottom - wa_top - height) / 2).clamp(wa_top, wa_bottom - height);
-        self.ui.window().set_position(slint::PhysicalPosition::new(x, y));
-    }
-
+impl MacAddressView {
+    /// 绑定页面回调，后台任务完成后回到 UI 线程更新界面。
     fn bind_event(self) -> Self {
-        self.ui.window().on_close_requested(|| {
-            if std::env::args().any(|arg| arg == "--page") {
-                std::process::exit(0);
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
+        self.ui.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
         self.ui.on_apply_mac_address(|adapter_id, original_mac, new_mac| {
             let weak = ui::use_view::<crate::view::MacAddressView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::set_mac_address_async(adapter_id.to_string(), original_mac.to_string(), new_mac.to_string()).await;
-                let adapters = if result.is_ok() { tools::network_adapters_async().await } else { Ok(Vec::new()) };
+                let result = logic::set_mac_address_async(adapter_id.to_string(), original_mac.to_string(), new_mac.to_string()).await;
+                let adapters = if result.is_ok() { logic::network_adapters_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -114,8 +88,8 @@ impl ViewTrait for MacAddressView {
         self.ui.on_restart_adapter(|adapter_id| {
             let weak = ui::use_view::<crate::view::MacAddressView>().ui.as_weak();
             let _ = tokio::spawn(async move {
-                let result = tools::restart_network_adapter_async(adapter_id.to_string()).await;
-                let adapters = if result.is_ok() { tools::network_adapters_async().await } else { Ok(Vec::new()) };
+                let result = logic::restart_network_adapter_async(adapter_id.to_string()).await;
+                let adapters = if result.is_ok() { logic::network_adapters_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
                     match result {
@@ -134,25 +108,13 @@ impl ViewTrait for MacAddressView {
         self
     }
 
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-}
-
-impl MacAddressView {
-    fn update_adapters(ui: &ui::MacAddressWindow, adapters: Result<Vec<tools::NetworkAdapter>>) {
+    /// 将查询结果写入网卡列表，失败时清空旧数据并显示错误。
+    fn update_adapters(ui: &ui::MacAddressWindow, adapters: Result<Vec<logic::NetworkAdapter>>) {
         match adapters {
             Ok(adapters) => {
                 let entries = adapters
                     .iter()
-                    .map(|adapter| ui::NetworkAdapterEntry {
-                        id: adapter.id.clone().into(),
-                        name: adapter.name.clone().into(),
-                        interface_index: adapter.interface_index.clone().into(),
-                        gateway: adapter.gateway.clone().into(),
-                        current_mac: adapter.current_mac.clone().into(),
-                        mac: adapter.mac.clone().into(),
-                    })
+                    .map(ui::NetworkAdapterEntry::from)
                     .collect::<Vec<_>>();
                 let names = adapters.iter().map(|adapter| adapter.name.clone().into()).collect::<Vec<slint::SharedString>>();
                 ui.set_adapters(ModelRc::from(entries.as_slice()));
