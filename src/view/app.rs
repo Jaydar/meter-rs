@@ -17,8 +17,9 @@ impl ViewTrait for AppView {
 
     fn show(&self) -> Result<()> {
         crate::base::config::load(&self.ui);
+        // 在主屏创建窗口，待原生窗口就绪后再对齐工作区右下角。
+        self.ui.window().set_position(slint::PhysicalPosition::new(0, 0));
         self.ui.show()?;
-        self.set_position();
         let hwnd = win32::MAIN_HWND.load(Ordering::Relaxed);
         if hwnd != 0 && self.ui.global::<ui::ConfigStore>().get_mouse_passthrough() {
             win32::set_mouse_passthrough(hwnd, true);
