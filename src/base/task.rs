@@ -294,7 +294,7 @@ pub fn start_monitor(view: &ui::AppWindow) {
                     if sensor.is_none() {
                         match crate::win32::pawnio::CpuSensor::open() {
                             Ok(cpu) => sensor = Some(cpu),
-                            Err(err) => reason = Some(format!("{err:#}")),
+                            Err(err) => reason = Some(std::sync::Arc::new(err)),
                         }
                     }
                     if let Some(cpu) = &mut sensor {
@@ -310,12 +310,12 @@ pub fn start_monitor(view: &ui::AppWindow) {
                     if reason.is_some() || failures[index] >= 3 {
                         failures[index] = 0;
                         let is_power = index == 1;
-                        let message = reason.clone().unwrap_or_else(|| if is_power { "无法读取 CPU 封装能耗" } else { "无法读取 CPU 温度" }.into());
+                        let reason = reason.clone();
                         let _ = weak.upgrade_in_event_loop(move |ui| {
                             let config = ui.global::<ui::ConfigStore>();
                             let enabled = if is_power { config.get_show_cpu_power() } else { config.get_show_cpu_temp() };
                             if enabled {
-                                crate::tray::cpu_sensor_error(is_power, message);
+                                crate::tray::cpu_sensor_error(is_power, reason.as_deref());
                             }
                         });
                     }

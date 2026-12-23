@@ -116,7 +116,7 @@ fn handle_menu_event(id: &str) {
                     app.ui.global::<ui::RuntimeStore>().set_cpu_sensor_pending(false);
                     match result {
                         Ok(enabled) => set_cpu_sensor(power, enabled),
-                        Err(err) => cpu_sensor_error(power, format!("{err:#}")),
+                        Err(err) => cpu_sensor_error(power, Some(&err)),
                     }
                 });
             });
@@ -326,9 +326,30 @@ fn set_cpu_sensor(power: bool, value: bool) {
     sync_tray();
 }
 
-pub(crate) fn cpu_sensor_error(power: bool, message: String) {
+fn silent_sensor_error(err: &anyhow::Error) -> bool {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_CANCELLED};
+    err.downcast_ref::<windows::core::Error>().is_some_and(|e| {
+        e.code() == ERROR_ACCESS_DENIED.to_hresult() || e.code() == ERROR_CANCELLED.to_hresult()
+    })
+}
+
+#[test]
+fn sensor_permission_errors() {
+    for (code, silent) in [(5, true), (1223, true), (2, false)] {
+        let error = windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(code));
+        assert_eq!(silent_sensor_error(&anyhow::Error::new(error).context("PawnIO")), silent);
+    }
+}
+
+pub(crate) fn cpu_sensor_error(power: bool, reason: Option<&anyhow::Error>) {
     use windows::{core::{HSTRING, w}, Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW}};
     set_cpu_sensor(power, false);
+    let message = match reason {
+        Some(err) if silent_sensor_error(err) => return,
+        Some(err) => format!("{err:#}"),
+        None if power => "无法读取 CPU 封装能耗".into(),
+        None => "无法读取 CPU 温度".into(),
+    };
     unsafe { MessageBoxW(None, &HSTRING::from(message), if power { w!("CPU 功耗不可用") } else { w!("CPU 温度不可用") }, MB_ICONERROR) };
 }
 
