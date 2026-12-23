@@ -90,6 +90,29 @@ fn handle_menu_event(id: &str) {
         "display_mode:taskbar" => set_display_mode(ui::DisplayMode::Taskbar),
         "show_hostname" => set_show_hostname(!config_store.get_show_hostname()),
         "show_cpu" => set_show_cpu(!config_store.get_show_cpu()),
+        "show_cpu_temp" => {
+            let runtime = app_view.ui.global::<ui::RuntimeStore>();
+            if runtime.get_cpu_temp_pending() {
+                return;
+            }
+            if config_store.get_show_cpu_temp() {
+                set_show_cpu_temp(false);
+                return;
+            }
+            runtime.set_cpu_temp_pending(true);
+            sync_tray();
+            std::thread::spawn(|| {
+                let result = win32::pawnio::prepare();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let app = ui::use_view::<view::AppView>();
+                    app.ui.global::<ui::RuntimeStore>().set_cpu_temp_pending(false);
+                    match result {
+                        Ok(enabled) => set_show_cpu_temp(enabled),
+                        Err(err) => cpu_temp_error(format!("{err:#}")),
+                    }
+                });
+            });
+        }
         "show_memory" => set_show_memory(!config_store.get_show_memory()),
         "show_disk_total" => set_show_disk_total(!config_store.get_show_disk_total()),
         "show_disk_io" => set_show_disk_io(!config_store.get_show_disk_io()),
@@ -159,7 +182,9 @@ fn build_menu() -> Menu {
         check_item("show_memory", "内存", config_store.get_show_memory()),
         check_item("show_disk_total", "磁盘", config_store.get_show_disk_total()),
     ];
-    let display_menu = Submenu::with_items("显示设置", true, &[&display_mode_menu, &display_items[0], &display_items[1], &display_items[2], &display_items[3], &disk_menu(&runtime_store), &check_item("show_disk_io", "磁盘IO", config_store.get_show_disk_io()), &check_item("show_network", "流量", config_store.get_show_network())]).unwrap();
+    let pending = runtime_store.get_cpu_temp_pending();
+    let cpu_temp = CheckMenuItem::with_id("show_cpu_temp", if pending { "CPU 温度（准备中…）" } else { "CPU 温度" }, !pending, config_store.get_show_cpu_temp(), None);
+    let display_menu = Submenu::with_items("显示设置", true, &[&display_mode_menu, &display_items[0], &display_items[1], &cpu_temp, &display_items[2], &display_items[3], &disk_menu(&runtime_store), &check_item("show_disk_io", "磁盘IO", config_store.get_show_disk_io()), &check_item("show_network", "流量", config_store.get_show_network())]).unwrap();
     let window_menu = Submenu::with_items(
         "窗口",
         true,
@@ -271,6 +296,23 @@ pub(crate) fn set_show_cpu(value: bool) {
     app_view.ui.global::<ui::ConfigStore>().set_show_cpu(value);
     crate::base::config::save(&app_view.ui);
     sync_tray();
+}
+
+fn set_show_cpu_temp(value: bool) {
+    if !value {
+        win32::pawnio::stop_reader();
+    }
+    let app_view = ui::use_view::<view::AppView>();
+    app_view.ui.global::<ui::ConfigStore>().set_show_cpu_temp(value);
+    app_view.ui.global::<ui::RuntimeStore>().set_cpu_temp("--°C".into());
+    crate::base::config::save(&app_view.ui);
+    sync_tray();
+}
+
+pub(crate) fn cpu_temp_error(message: String) {
+    use windows::{core::{HSTRING, w}, Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW}};
+    set_show_cpu_temp(false);
+    unsafe { MessageBoxW(None, &HSTRING::from(message), w!("CPU 温度不可用"), MB_ICONERROR) };
 }
 
 pub(crate) fn set_show_memory(value: bool) {

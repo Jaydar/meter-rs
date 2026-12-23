@@ -43,6 +43,8 @@ export struct PortProxyEntry {
 export global RuntimeStore {
     in-out property <length> taskbar_height: 40px;
     in-out property <float> cpu_usage: 0;
+    in-out property <string> cpu_temp: "--°C";
+    in-out property <bool> cpu_temp_pending: false;
     in-out property <float> memory_usage: 0;
     in-out property <float> disk_usage: 0;
     in-out property <string> disk_total_read: "0.00 KB";

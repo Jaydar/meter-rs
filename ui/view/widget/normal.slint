@@ -82,7 +82,7 @@ export component NormalWidget inherits Rectangle {
                 alignment: stretch;
                 spacing: 8px;
 
-                if (ConfigStore.show_hostname || ConfigStore.show_cpu || ConfigStore.show_memory || ConfigStore.show_disk_total): Rectangle {
+                if (ConfigStore.show_hostname || ConfigStore.show_cpu || ConfigStore.show_cpu_temp || ConfigStore.show_memory || ConfigStore.show_disk_total): Rectangle {
                     width: 100%;
                     height: basic_card.preferred-height;
                     border-radius: 8px;
@@ -111,6 +111,13 @@ export component NormalWidget inherits Rectangle {
                             alignment: space-between;
                             Text { text: "CPU"; color: Theme.text; font-size: 9pt; }
                             Text { text: RuntimeStore.cpu_usage.to-fixed(1) + "%"; color: root.get_cpu_color(RuntimeStore.cpu_usage); font-size: 9pt; }
+                        }
+
+                        if (ConfigStore.show_cpu_temp): FlexboxLayout {
+                            flex-direction: FlexboxLayoutDirection.row;
+                            alignment: space-between;
+                            Text { text: "CPU 温度"; color: Theme.text; font-size: 9pt; }
+                            Text { text: RuntimeStore.cpu_temp; color: Theme.text; font-size: 9pt; }
                         }
 
                         if (ConfigStore.show_memory): FlexboxLayout {

@@ -33,6 +33,10 @@ fn run_app(args: cli::Args) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--cpu-temp-reader") {
+        let id = std::env::args().nth(2).ok_or_else(|| anyhow::anyhow!("missing reader id"))?.parse()?;
+        return win32::pawnio::run_reader(id);
+    }
     log::init();
     let args = base::cli::parse(std::env::args().skip(1))?;
 

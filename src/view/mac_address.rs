@@ -70,6 +70,7 @@ impl MacAddressView {
                 let adapters = if result.is_ok() { logic::network_adapters_async().await } else { Ok(Vec::new()) };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return; };
+                    ui.set_applying(false);
                     match result {
                         Ok(()) => {
                             MacAddressView::update_adapters(&ui, adapters);

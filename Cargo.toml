@@ -20,12 +20,16 @@ config = { version = "0", default-features = false, features = ["yaml"] }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0"
 tempfile = "3"
+libloading = "0.8"
 resvg = "0"
 
 raw-window-handle = "0"
 sysinfo = "0"
 windows = { version = "0", features = [
-    # "Win32_Security",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
     "Win32_Foundation",

@@ -1,6 +1,7 @@
 //! Windows 平台操作，按窗口、系统功能和命令执行分类。
 
 mod command;
+pub(crate) mod pawnio;
 mod system;
 mod window;
 

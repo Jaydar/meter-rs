@@ -12,6 +12,7 @@ use windows::Win32::System::{
 const _zero_rate: &str = "0.00 KB";
 
 struct MonitorRequest {
+    show_cpu_temp: bool,
     show_disk_total: bool,
     show_disk_io: bool,
     show_network: bool,
@@ -152,6 +153,8 @@ pub fn start_monitor(view: &ui::AppWindow) {
         //     std::hint::spin_loop();
         // }
 
+        let mut sensor: Option<crate::win32::pawnio::CpuSensor> = None;
+        let mut failures = 0;
         let mut trimmed_after_start = false;
 
         loop {
@@ -172,6 +175,7 @@ pub fn start_monitor(view: &ui::AppWindow) {
                     }
 
                     if let Err(err) = request_tx.send(MonitorRequest {
+                        show_cpu_temp: config_store.get_show_cpu_temp(),
                         show_disk_total: config_store.get_show_disk_total(),
                         show_disk_io: config_store.get_show_disk_io(),
                         show_network: config_store.get_show_network(),
@@ -198,6 +202,44 @@ pub fn start_monitor(view: &ui::AppWindow) {
                 let mem = (system.used_memory() as f32 / system.total_memory().max(1) as f32) * 100.0;
                 (cpu, mem)
             };
+
+            let mut cpu_temp = None;
+            if request.show_cpu_temp {
+                let remote = crate::win32::pawnio::using_reader();
+                let reading = if remote {
+                    sensor = None;
+                    crate::win32::pawnio::reader_temp().ok_or_else(|| anyhow::anyhow!("测温进程没有返回有效温度"))
+                } else if let Some(cpu) = &sensor {
+                    cpu.temperature()
+                } else {
+                    crate::win32::pawnio::CpuSensor::open().and_then(|cpu| {
+                        let reading = cpu.temperature();
+                        sensor = Some(cpu);
+                        reading
+                    })
+                };
+                match reading {
+                    Ok(value) => {
+                        failures = 0;
+                        cpu_temp = Some(format!("{value:.0}°C"));
+                    }
+                    Err(err) => {
+                        failures += 1;
+                        if (!remote && sensor.is_none()) || failures >= 3 {
+                            sensor = None;
+                            failures = 0;
+                            let _ = weak.upgrade_in_event_loop(move |ui| {
+                                if ui.global::<ui::ConfigStore>().get_show_cpu_temp() {
+                                    crate::tray::cpu_temp_error(format!("{err:#}"));
+                                }
+                            });
+                        }
+                    }
+                }
+            } else {
+                sensor = None;
+                failures = 0;
+            }
 
             let mut disk_usage = 0.0;
             let mut disk_total_read = _zero_rate.to_string();
@@ -282,6 +324,9 @@ pub fn start_monitor(view: &ui::AppWindow) {
             if let Err(err) = weak.upgrade_in_event_loop(move |ui| {
                 let runtime_store = ui.global::<ui::RuntimeStore>();
                 runtime_store.set_cpu_usage(cpu_usage);
+                if request.show_cpu_temp {
+                    runtime_store.set_cpu_temp(cpu_temp.as_deref().unwrap_or("--°C").into());
+                }
                 runtime_store.set_memory_usage(memory_usage);
                 runtime_store.set_disk_usage(disk_usage);
                 runtime_store.set_network_rx(network_rx.into());
