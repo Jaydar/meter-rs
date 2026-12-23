@@ -3,6 +3,8 @@
 
 /// Intel MSR：默认温度 = TjMax - 温差。
 pub mod intel {
+    pub const MSR_RAPL_POWER_UNIT: u32 = 0x606;
+    pub const MSR_PKG_ENERGY_STATUS: u32 = 0x611;
     /// TjMax 在 [23:16]，部分旧处理器按型号确定。
     pub const IA32_TEMPERATURE_TARGET: u32 = 0x01A2;
     /// 每个物理核心的温差 [22:16]，位 31 为有效标志。
@@ -13,6 +15,8 @@ pub mod intel {
 
 /// AMD Zen 的 SMN 地址，按 Amd17Cpu 中的 CPUID Model 选择 CCD 首地址。
 pub mod amd_zen {
+    pub const MSR_PWR_UNIT: u32 = 0xC001_0299;
+    pub const MSR_PKG_ENERGY_STAT: u32 = 0xC001_029B;
     /// Tctl = [31:21] × 0.125 °C，位 19 置位时再减 49 °C。
     /// Tdie 共用该地址，部分型号需要从 Tctl 扣除额外温度偏移。
     pub const THM_TCON_CUR_TMP: u32 = 0x0005_9800;

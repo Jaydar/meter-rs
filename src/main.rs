@@ -41,6 +41,7 @@ async fn main() -> Result<()> {
     let args = base::cli::parse(std::env::args().skip(1))?;
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_app(args)));
+    let _ = win32::fps::enable(false);
     win32::uninstall_window_hook();
     match result {
         Ok(Ok(())) => return Ok(()),

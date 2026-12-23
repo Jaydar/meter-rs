@@ -21,7 +21,10 @@ struct Settings {
     simple_mode: Option<bool>,
     show_hostname: bool,
     show_cpu: bool,
+    show_cpu_clock: bool,
+    show_cpu_power: bool,
     show_cpu_temp: bool,
+    show_fps: bool,
     show_memory: bool,
     show_disk_total: bool,
     show_disk_io: bool,
@@ -43,7 +46,10 @@ impl Default for Settings {
             simple_mode: None,
             show_hostname: false,
             show_cpu: true,
+            show_cpu_clock: false,
+            show_cpu_power: false,
             show_cpu_temp: false,
+            show_fps: false,
             show_memory: true,
             show_disk_total: true,
             show_disk_io: false,
@@ -76,7 +82,13 @@ struct PartialSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     show_cpu: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    show_cpu_clock: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show_cpu_power: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     show_cpu_temp: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show_fps: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     show_memory: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,7 +128,13 @@ fn settings() -> Settings {
         .unwrap()
         .set_default("show_cpu", defaults.show_cpu)
         .unwrap()
+        .set_default("show_cpu_clock", defaults.show_cpu_clock)
+        .unwrap()
+        .set_default("show_cpu_power", defaults.show_cpu_power)
+        .unwrap()
         .set_default("show_cpu_temp", defaults.show_cpu_temp)
+        .unwrap()
+        .set_default("show_fps", defaults.show_fps)
         .unwrap()
         .set_default("show_memory", defaults.show_memory)
         .unwrap()
@@ -156,7 +174,10 @@ pub fn load(view: &ui::AppWindow) {
     config_store.set_display_mode(display_mode);
     config_store.set_show_hostname(settings.show_hostname);
     config_store.set_show_cpu(settings.show_cpu);
+    config_store.set_show_cpu_clock(settings.show_cpu_clock);
+    config_store.set_show_cpu_power(settings.show_cpu_power);
     config_store.set_show_cpu_temp(settings.show_cpu_temp);
+    config_store.set_show_fps(settings.show_fps);
     config_store.set_show_memory(settings.show_memory);
     config_store.set_show_disk_total(settings.show_disk_total);
     config_store.set_show_disk_io(settings.show_disk_io);
@@ -192,7 +213,10 @@ pub fn save(view: &ui::AppWindow) {
         display_mode: (config_store.get_display_mode() != ui::DisplayMode::Normal).then(|| config_store.get_display_mode().as_str().to_string()),
         show_hostname: (config_store.get_show_hostname() != defaults.show_hostname).then_some(config_store.get_show_hostname()),
         show_cpu: (config_store.get_show_cpu() != defaults.show_cpu).then_some(config_store.get_show_cpu()),
+        show_cpu_clock: config_store.get_show_cpu_clock().then_some(true),
+        show_cpu_power: (config_store.get_show_cpu_power() && !crate::win32::pawnio::using_reader()).then_some(true),
         show_cpu_temp: (config_store.get_show_cpu_temp() && !crate::win32::pawnio::using_reader()).then_some(true),
+        show_fps: config_store.get_show_fps().then_some(true),
         show_memory: (config_store.get_show_memory() != defaults.show_memory).then_some(config_store.get_show_memory()),
         show_disk_total: (config_store.get_show_disk_total() != defaults.show_disk_total).then_some(config_store.get_show_disk_total()),
         show_disk_io: (config_store.get_show_disk_io() != defaults.show_disk_io).then_some(config_store.get_show_disk_io()),
