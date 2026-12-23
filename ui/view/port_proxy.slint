@@ -17,9 +17,9 @@ import {
 
 export component PortProxyWindow inherits Page {
     title: "端口转发";
-    // width: 540px;
-    preferred-width: 600px;
-    preferred-height: 400px;
+    icon: @image-url("../assets/icon.svg");
+    width: 600px;
+    height: 400px;
     background: Palette.background;
 
     in-out property <[PortProxyEntry]> port_proxies: [];

@@ -29,12 +29,13 @@ export component SimpleWidget inherits Rectangle {
     }
 
     function simple_width() -> length {
-        return 20px + (ConfigStore.show_hostname ? 110px : 0px) + (ConfigStore.show_cpu ? 72px : 0px) + (ConfigStore.show_memory ? 80px : 0px) + (ConfigStore.show_disk_total ? 80px : 0px) + (ConfigStore.show_disk_io ? 180px : 0px) + (ConfigStore.show_network ? 180px : 0px);
+        return 20px + (ConfigStore.show_hostname ? 110px : 0px) + (ConfigStore.show_cpu ? 72px : 0px) + (ConfigStore.show_cpu_clock ? 78px : 0px) + (ConfigStore.show_cpu_power ? 68px : 0px) + (ConfigStore.show_cpu_temp ? 55px : 0px) + (ConfigStore.show_fps ? 75px : 0px) + (ConfigStore.show_memory ? 80px : 0px) + (ConfigStore.show_disk_total ? 80px : 0px) + (ConfigStore.show_disk_io ? 180px : 0px) + (ConfigStore.show_network ? 180px : 0px);
     }
 
     simple_layout := FlexboxLayout {
         flex-direction: FlexboxLayoutDirection.row;
         flex-wrap: FlexboxLayoutWrap.no-wrap;
+        height: root.height;
         alignment: stretch;
 
         TouchArea {
@@ -82,6 +83,42 @@ export component SimpleWidget inherits Rectangle {
                     Text { width: 45px; text: RuntimeStore.cpu_usage.to-fixed(1) + "%"; color: root.get_cpu_color(RuntimeStore.cpu_usage); font-size: 9pt; horizontal-alignment: right; vertical-alignment: center; }
                 }
 
+                if (ConfigStore.show_cpu_clock): Text {
+                    width: 73px;
+                    text: RuntimeStore.cpu_clock_text;
+                    color: Theme.text-low;
+                    font-size: 9pt;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                if (ConfigStore.show_cpu_power): Text {
+                    width: 63px;
+                    text: RuntimeStore.cpu_power_text;
+                    color: Theme.text-low;
+                    font-size: 9pt;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                if (ConfigStore.show_cpu_temp): Text {
+                    width: 50px;
+                    text: RuntimeStore.cpu_temp_text;
+                    color: RuntimeStore.cpu_temp_color;
+                    font-size: 9pt;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                if (ConfigStore.show_fps): Text {
+                    width: 70px;
+                    text: RuntimeStore.fps + " FPS";
+                    color: Theme.text-low;
+                    font-size: 9pt;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
                 if (ConfigStore.show_memory): FlexboxLayout {
                     flex-direction: FlexboxLayoutDirection.row;
                     flex-wrap: FlexboxLayoutWrap.no-wrap;
@@ -103,48 +140,58 @@ export component SimpleWidget inherits Rectangle {
                 if (ConfigStore.show_disk_io): FlexboxLayout {
                     flex-direction: FlexboxLayoutDirection.column;
                     flex-wrap: FlexboxLayoutWrap.no-wrap;
-                    alignment: stretch;
+                    height: 22px;
+                    alignment: center;
+                    spacing: 0px;
+                    padding-bottom: 2px;
                     FlexboxLayout {
                         flex-direction: FlexboxLayoutDirection.row;
                         flex-wrap: FlexboxLayoutWrap.no-wrap;
                         alignment: stretch;
-                        height: 11px;
+                        vertical-stretch: 0;
+                        height: 10px;
                         spacing: 2px;
-                        Text { text: "R"; color: Theme.text; font-size: 8pt; font-family: "Microsoft YaHei Mono"; horizontal-alignment: center; vertical-alignment: center; }
-                        Text { width: 56px; text: RuntimeStore.disk_total_read; color: Theme.text-low; font-size: 8pt; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { height: 100%; text: "R"; color: Theme.text; font-size: 7pt; font-family: "Microsoft YaHei Mono"; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { height: 100%; width: 56px; text: RuntimeStore.disk_total_read; color: Theme.text-low; font-size: 7pt; horizontal-alignment: right; vertical-alignment: center; }
                     }
                     FlexboxLayout {
                         flex-direction: FlexboxLayoutDirection.row;
                         flex-wrap: FlexboxLayoutWrap.no-wrap;
                         alignment: stretch;
-                        height: 11px;
+                        vertical-stretch: 0;
+                        height: 10px;
                         spacing: 2px;
-                        Text { text: "W"; color: Theme.text; font-size: 8pt; font-family: "Microsoft YaHei Mono"; horizontal-alignment: center; vertical-alignment: center; }
-                        Text { width: 56px; text: RuntimeStore.disk_total_write; color: Theme.text-mid; font-size: 8pt; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { height: 100%; text: "W"; color: Theme.text; font-size: 7pt; font-family: "Microsoft YaHei Mono"; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { height: 100%; width: 56px; text: RuntimeStore.disk_total_write; color: Theme.text-mid; font-size: 7pt; horizontal-alignment: right; vertical-alignment: center; }
                     }
                 }
 
                 if (ConfigStore.show_network): FlexboxLayout {
                     flex-direction: FlexboxLayoutDirection.column;
                     flex-wrap: FlexboxLayoutWrap.no-wrap;
-                    alignment: stretch;
+                    height: 22px;
+                    alignment: center;
+                    spacing: 0px;
+                    padding-bottom: 2px;
                     FlexboxLayout {
                         flex-direction: FlexboxLayoutDirection.row;
                         flex-wrap: FlexboxLayoutWrap.no-wrap;
                         alignment: stretch;
-                        height: 11px;
+                        vertical-stretch: 0;
+                        height: 10px;
                         spacing: 2px;
-                        Text { text: "\u{ec5a}"; color: Theme.text; font-size: 8pt; font-family: "remixicon"; horizontal-alignment: center; vertical-alignment: center; }
-                        Text { width: 56px; text: RuntimeStore.network_rx; color: Theme.text-low; font-size: 8pt; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { height: 100%; text: "\u{ec5a}"; color: Theme.text; font-size: 7pt; font-family: "remixicon"; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { height: 100%; width: 56px; text: RuntimeStore.network_rx; color: Theme.text-low; font-size: 7pt; horizontal-alignment: right; vertical-alignment: center; }
                     }
                     FlexboxLayout {
                         flex-direction: FlexboxLayoutDirection.row;
                         flex-wrap: FlexboxLayoutWrap.no-wrap;
                         alignment: stretch;
-                        height: 11px;
+                        vertical-stretch: 0;
+                        height: 10px;
                         spacing: 2px;
-                        Text { text: "\u{f250}"; color: Theme.text; font-size: 8pt; font-family: "remixicon"; horizontal-alignment: center; vertical-alignment: center; }
-                        Text { width: 56px; text: RuntimeStore.network_tx; color: Theme.text-low; font-size: 8pt; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { height: 100%; text: "\u{f250}"; color: Theme.text; font-size: 7pt; font-family: "remixicon"; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { height: 100%; width: 56px; text: RuntimeStore.network_tx; color: Theme.text-low; font-size: 7pt; horizontal-alignment: right; vertical-alignment: center; }
                     }
                 }
             }

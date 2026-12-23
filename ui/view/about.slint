@@ -3,8 +3,10 @@ import { Palette,StyleMetrics } from "std-widgets.slint";
 import { Page } from "widget/page.slint";
 
 export component AboutWindow inherits Page {
+    title: "关于 Meter RS";
     width: 420px;
     height: 320px;
+    icon: @image-url("../assets/icon.svg");
     background: Palette.background;
 
     in-out property <string> app_name;
@@ -13,8 +15,6 @@ export component AboutWindow inherits Page {
     in-out property <string> oss_notice:
         "Built with Slint\nhttps://slint.dev\n\n使用到的开源包:\n- slint / i-slint-backend-winit\n- sysinfo\n- windows\n- anyhow\n- winit\n- raw-window-handle\n- Remix Icon\n\n请在分发时遵循各依赖许可证要求。";
 
-    callback win_move(length, length);
-    callback close_about();
     callback open_github();
 
 

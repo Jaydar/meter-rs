@@ -1,3 +1,5 @@
+import { Theme } from "theme.slint";
+
 export struct DiskIoEntry {
     id: string,
     name: string,
@@ -43,6 +45,15 @@ export struct PortProxyEntry {
 export global RuntimeStore {
     in-out property <length> taskbar_height: 40px;
     in-out property <float> cpu_usage: 0;
+    in-out property <float> cpu_clock: -1;
+    in-out property <float> cpu_power: -1;
+    out property <string> cpu_clock_text: cpu_clock < 0 ? "-- GHz" : cpu_clock.to-fixed(2) + " GHz";
+    out property <string> cpu_power_text: cpu_power < 0 ? "-- W" : floor(cpu_power) + " W";
+    in-out property <int> cpu_temp: -1;
+    out property <string> cpu_temp_text: cpu_temp < 0 ? "--°C" : cpu_temp + "°C";
+    out property <color> cpu_temp_color: cpu_temp < 0 ? Theme.text : cpu_temp <= 75 ? Theme.text-low : cpu_temp <= 90 ? Theme.text-mid : Theme.text-high;
+    in-out property <bool> cpu_sensor_pending: false;
+    in-out property <string> fps: "--";
     in-out property <float> memory_usage: 0;
     in-out property <float> disk_usage: 0;
     in-out property <string> disk_total_read: "0.00 KB";
