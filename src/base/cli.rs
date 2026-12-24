@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 
 #[derive(Debug, PartialEq)]
 pub enum PageEnum {
+    Display,
     Mac,
     Route,
     PortProxy,
@@ -24,6 +25,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
                     .with_context(|| format!("missing value for {arg}"))?;
 
                 page = Some(match value.as_str() {
+                    "display" => PageEnum::Display,
                     "mac" => PageEnum::Mac,
                     "route" => PageEnum::Route,
                     "port" => PageEnum::PortProxy,

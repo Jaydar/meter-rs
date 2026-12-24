@@ -2,7 +2,7 @@ use std::{fs, path::PathBuf};
 
 use config::{Config, Environment, File};
 use serde::{Deserialize, Serialize};
-use slint::{ComponentHandle, Model, ModelRc};
+use slint::{ComponentHandle, ModelRc};
 use tracing::error;
 
 use crate::ui::{self, ThemeMode};
@@ -19,6 +19,8 @@ struct Settings {
     display_mode: String,
     #[serde(default)]
     simple_mode: Option<bool>,
+    #[serde(default)]
+    layouts: crate::view::display::Layouts,
     show_hostname: bool,
     show_cpu: bool,
     show_cpu_clock: bool,
@@ -26,10 +28,15 @@ struct Settings {
     show_cpu_temp: bool,
     show_fps: bool,
     show_memory: bool,
+    show_virtual_memory: bool,
     show_disk_total: bool,
     show_disk_io: bool,
     show_network: bool,
     selected_disk_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    selected_gpu_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    selected_drive_ids: Vec<String>,
 }
 
 impl Default for Settings {
@@ -44,6 +51,7 @@ impl Default for Settings {
             window_opacity: 0.9,
             display_mode: "normal".to_string(),
             simple_mode: None,
+            layouts: Default::default(),
             show_hostname: false,
             show_cpu: true,
             show_cpu_clock: false,
@@ -51,10 +59,13 @@ impl Default for Settings {
             show_cpu_temp: false,
             show_fps: false,
             show_memory: true,
+            show_virtual_memory: false,
             show_disk_total: true,
             show_disk_io: false,
             show_network: false,
             selected_disk_ids: Vec::new(),
+            selected_gpu_ids: Vec::new(),
+            selected_drive_ids: Vec::new(),
         }
     }
 }
@@ -77,28 +88,7 @@ struct PartialSettings {
     window_opacity: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     display_mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_hostname: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_cpu: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_cpu_clock: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_cpu_power: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_cpu_temp: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_fps: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_memory: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_disk_total: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_disk_io: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    show_network: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    selected_disk_ids: Vec<String>,
+    layouts: crate::view::display::Layouts,
 }
 
 fn path() -> Option<PathBuf> {
@@ -136,6 +126,8 @@ fn settings() -> Settings {
         .unwrap()
         .set_default("show_fps", defaults.show_fps)
         .unwrap()
+        .set_default("show_virtual_memory", defaults.show_virtual_memory)
+        .unwrap()
         .set_default("show_memory", defaults.show_memory)
         .unwrap()
         .set_default("show_disk_total", defaults.show_disk_total)
@@ -157,6 +149,7 @@ fn settings() -> Settings {
 
 pub fn load(view: &ui::AppWindow) {
     let settings = settings();
+    crate::view::display::load(settings.layouts);
     let theme_mode = ThemeMode::from_str(&settings.theme_mode);
     let config_store = view.global::<ui::ConfigStore>();
     let runtime_store = view.global::<ui::RuntimeStore>();
@@ -179,29 +172,27 @@ pub fn load(view: &ui::AppWindow) {
     config_store.set_show_cpu_temp(settings.show_cpu_temp);
     config_store.set_show_fps(settings.show_fps);
     config_store.set_show_memory(settings.show_memory);
+    config_store.set_show_virtual_memory(settings.show_virtual_memory);
     config_store.set_show_disk_total(settings.show_disk_total);
     config_store.set_show_disk_io(settings.show_disk_io);
     config_store.set_show_network(settings.show_network);
+    if !settings.selected_drive_ids.is_empty() {
+        let entries = settings.selected_drive_ids.iter().map(|id| ui::DeviceMenuEntry { id: id.clone().into(), name: id.clone().into(), checked: true }).collect::<Vec<_>>();
+        runtime_store.set_drive_menu_entries(ModelRc::from(entries.as_slice()));
+    }
+    if !settings.selected_gpu_ids.is_empty() {
+        let entries = settings.selected_gpu_ids.iter().map(|id| ui::DeviceMenuEntry { id: id.clone().into(), name: id.clone().into(), checked: true }).collect::<Vec<_>>();
+        runtime_store.set_gpu_menu_entries(ModelRc::from(entries.as_slice()));
+    }
     if !settings.selected_disk_ids.is_empty() {
-        let entries = settings.selected_disk_ids.iter().map(|id| ui::DiskMenuEntry { id: id.clone().into(), name: id.clone().into(), checked: true }).collect::<Vec<_>>();
+        let entries = settings.selected_disk_ids.iter().map(|id| ui::DeviceMenuEntry { id: id.clone().into(), name: id.clone().into(), checked: true }).collect::<Vec<_>>();
         runtime_store.set_disk_menu_entries(ModelRc::from(entries.as_slice()));
-        runtime_store.set_has_monitored_disks(true);
     }
 }
 
 pub fn save(view: &ui::AppWindow) {
     let config_store = view.global::<ui::ConfigStore>();
-    let runtime_store = view.global::<ui::RuntimeStore>();
     let defaults = Settings::default();
-    let model = runtime_store.get_disk_menu_entries();
-    let mut selected_disk_ids = Vec::new();
-    for i in 0..model.row_count() {
-        if let Some(entry) = model.row_data(i) {
-            if entry.checked {
-                selected_disk_ids.push(entry.id.to_string());
-            }
-        }
-    }
     let settings = PartialSettings {
         theme_mode: (config_store.get_theme_mode() != ThemeMode::System).then(|| config_store.get_theme_mode().as_str().to_string()),
         mouse_passthrough: (config_store.get_mouse_passthrough() != defaults.mouse_passthrough).then_some(config_store.get_mouse_passthrough()),
@@ -211,17 +202,7 @@ pub fn save(view: &ui::AppWindow) {
         snap_mode: (config_store.get_snap_mode() != ui::SnapMode::WorkArea).then(|| config_store.get_snap_mode().as_str().to_string()),
         window_opacity: ((config_store.get_window_opacity() - defaults.window_opacity).abs() > f32::EPSILON).then_some(config_store.get_window_opacity()),
         display_mode: (config_store.get_display_mode() != ui::DisplayMode::Normal).then(|| config_store.get_display_mode().as_str().to_string()),
-        show_hostname: (config_store.get_show_hostname() != defaults.show_hostname).then_some(config_store.get_show_hostname()),
-        show_cpu: (config_store.get_show_cpu() != defaults.show_cpu).then_some(config_store.get_show_cpu()),
-        show_cpu_clock: config_store.get_show_cpu_clock().then_some(true),
-        show_cpu_power: (config_store.get_show_cpu_power() && !crate::win32::pawnio::using_reader()).then_some(true),
-        show_cpu_temp: (config_store.get_show_cpu_temp() && !crate::win32::pawnio::using_reader()).then_some(true),
-        show_fps: config_store.get_show_fps().then_some(true),
-        show_memory: (config_store.get_show_memory() != defaults.show_memory).then_some(config_store.get_show_memory()),
-        show_disk_total: (config_store.get_show_disk_total() != defaults.show_disk_total).then_some(config_store.get_show_disk_total()),
-        show_disk_io: (config_store.get_show_disk_io() != defaults.show_disk_io).then_some(config_store.get_show_disk_io()),
-        show_network: (config_store.get_show_network() != defaults.show_network).then_some(config_store.get_show_network()),
-        selected_disk_ids,
+        layouts: crate::view::display::saved_layouts(),
     };
     let Some(path) = path() else {
         return;

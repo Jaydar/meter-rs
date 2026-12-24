@@ -19,6 +19,10 @@ fn run_app(args: cli::Args) -> Result<()> {
         let app = ui::use_view::<view::AppView>();
         base::config::load(&app.ui);
         match page {
+            PageEnum::Display => {
+                task::start_monitor(&app.ui);
+                ui::use_view::<view::DisplayView>().show()?;
+            }
             PageEnum::Mac => ui::use_view::<view::MacAddressView>().show()?,
             PageEnum::Route => ui::use_view::<view::RouteManagerView>().show()?,
             PageEnum::PortProxy => ui::use_view::<view::PortProxyView>().show()?,

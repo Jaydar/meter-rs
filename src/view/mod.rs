@@ -4,12 +4,14 @@ use crate::ui;
 
 mod about;
 mod app;
+pub(crate) mod display;
 mod mac_address;
 mod port_proxy;
 mod route_manager;
 
 pub use about::AboutView;
 pub use app::AppView;
+pub use display::DisplayView;
 pub use mac_address::MacAddressView;
 pub use port_proxy::PortProxyView;
 pub use route_manager::RouteManagerView;

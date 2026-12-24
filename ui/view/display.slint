@@ -1,0 +1,239 @@
+import { Button, ComboBox, Palette, ScrollView, Switch } from "std-widgets.slint";
+import { Page } from "widget/page.slint";
+import { Theme } from "../theme.slint";
+import { MetricView } from "widget/metric.slint";
+
+export struct SettingRow {
+    key: string,
+    kind: string,
+    id: string,
+    index: int,
+    label: string,
+    group: string,
+    origin: string,
+    header: bool,
+    collapsed: bool,
+    checked: bool,
+    locked: bool,
+    capacity: bool,
+    total: bool,
+    format-index: int,
+    count: string,
+}
+
+export component DisplayWindow inherits Page {
+    title: "显示设置";
+    background: Palette.background;
+    preferred-width: 1000px;
+    preferred-height: 660px;
+    min-width: 920px;
+    min-height: 420px;
+    default-font-family: Theme.font-family;
+
+    in-out property <[SettingRow]> rows;
+    in-out property <bool> simple;
+    in property <bool> active;
+    callback edit(string, int, int);
+
+    private property <int> dragging: -1;
+    private property <length> pointer-y;
+    private property <length> row-height: 44px;
+    private property <length> value-width: 176px;
+    private property <int> target: floor((pointer-y - scroll.content-y) / row-height);
+    private property <length> limit: min(0px, scroll.visible-height - scroll.content-height);
+
+    Timer {
+        running: root.dragging >= 0 && (root.pointer-y < 28px || root.pointer-y > scroll.visible-height - 28px);
+        interval: 32ms;
+        triggered => {
+            scroll.content-y = clamp(scroll.content-y + (root.pointer-y < 28px ? 12px : -12px), root.limit, 0px);
+        }
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            width: 148px;
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 22px;
+                spacing: 6px;
+                Text { height: 36px; text: "  显示设置"; font-size: 13pt; font-weight: 700; }
+                for name[i] in ["卡片模式", "简洁模式"]: Button {
+                    height: 40px;
+                    horizontal-stretch: 1;
+                    text: name;
+                    primary: root.simple == (i == 1);
+                    clicked => {
+                        root.simple = i == 1;
+                        scroll.content-y = 0px;
+                        root.edit("tab", -1, -1);
+                    }
+                }
+                Rectangle {}
+            }
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            HorizontalLayout {
+                height: 34px;
+                spacing: 10px;
+                Text { vertical-alignment: center; text: root.simple ? "简洁模式" : "卡片模式"; font-size: 14pt; font-weight: 700; }
+                if root.active: Text { vertical-alignment: center; text: "使用中"; font-size: 9pt; }
+                Rectangle {}
+                if !root.active: Button { text: "使用此模式"; clicked => { root.edit("activate", -1, -1); } }
+                Button {
+                    text: "恢复默认";
+                    clicked => { scroll.content-y = 0px; root.edit("reset", -1, -1); }
+                }
+            }
+            Text {
+                height: 22px;
+                font-size: 9pt;
+                text: root.simple ? "开启后移到顶部，关闭后回到原分组。拖动顶部指标调整顺序。" : "拖动左侧把手排序，或将指标拖到系统卡片。关闭分组会保留已选指标。";
+            }
+            Rectangle {
+                background: Palette.control-background;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 8px;
+                clip: true;
+                VerticalLayout {
+                    padding: 1px;
+                    HorizontalLayout {
+                        height: 35px;
+                        padding-left: 40px;
+                        padding-right: 26px;
+                        spacing: 12px;
+                        Text { vertical-alignment: center; text: "监控指标"; font-size: 9pt; }
+                        Rectangle {}
+                        Text { vertical-alignment: center; width: root.value-width; text: "当前值"; font-size: 9pt; horizontal-alignment: center; }
+                        Text { vertical-alignment: center; width: 94px; text: "显示方式"; font-size: 9pt; horizontal-alignment: center; }
+                        if !root.simple: Text { vertical-alignment: center; width: 68px; text: "显示总量"; font-size: 9pt; horizontal-alignment: center; }
+                        Text { vertical-alignment: center; width: 44px; text: "显示"; font-size: 9pt; horizontal-alignment: center; }
+                    }
+                    scroll := ScrollView {
+                        content-height: root.rows.length * root.row-height;
+                        content-width: self.visible-width;
+                        horizontal-scrollbar-policy: always-off;
+                        changed content-height => { self.content-y = clamp(self.content-y, root.limit, 0px); }
+                        for row[i] in root.rows: entry := Rectangle {
+                            x: 0px;
+                            width: scroll.visible-width - 14px;
+                            height: root.row-height;
+                            y: i * root.row-height;
+                            property <bool> highlighted: root.dragging >= 0 && root.target == i && root.dragging != i
+                                && (root.simple ? row.checked : (row.header ? row.key : row.group) == "system" || (row.header ? row.key : row.group) == root.rows[root.dragging].origin);
+                            if row.header: Rectangle { background: Palette.background; }
+                            if highlighted || root.dragging == i: Rectangle {
+                                x: 0px;
+                                width: 3px;
+                                background: Palette.accent-background;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Rectangle {
+                                            width: 22px;
+                                            if row.header: Path {
+                                                width: row.collapsed ? 4px : 8px;
+                                                height: row.collapsed ? 8px : 4px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                stroke: Palette.foreground;
+                                                stroke-width: 1.5px;
+                                                MoveTo { x: 0; y: 0; }
+                                                LineTo { x: 4; y: 4; }
+                                                LineTo { x: row.collapsed ? 0 : 8; y: row.collapsed ? 8 : 0; }
+                                            }
+                                            if !row.header && (!root.simple || row.checked): Text {
+                                                text: "⠿";
+                                                font-family: "Segoe UI Symbol";
+                                                font-size: 13pt;
+                                            }
+                                        }
+                                        Text {
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-weight: row.header ? 700 : 400;
+                                            overflow: elide;
+                                        }
+                                        if row.header: Text { vertical-alignment: center; horizontal-stretch: 0; text: row.count; font-size: 9pt; }
+                                    }
+                                    TouchArea {
+                                        enabled: row.header || !root.simple || row.checked;
+                                        mouse-cursor: row.header ? pointer : move;
+                                        clicked => { if row.header { root.edit("fold", i, -1); } }
+                                        moved => {
+                                            if self.pressed && !row.header {
+                                                root.dragging = i;
+                                                root.pointer-y = self.mouse-y + entry.y + scroll.content-y;
+                                            }
+                                        }
+                                        pointer-event(event) => {
+                                            if event.kind == PointerEventKind.cancel { root.dragging = -1; }
+                                            if event.kind == PointerEventKind.up && root.dragging == i {
+                                                root.dragging = -1;
+                                                if root.target >= 0 && root.target < root.rows.length && root.target != i {
+                                                    root.edit("drag", i, root.target);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !root.simple && !row.header && row.origin != "system": Rectangle {
+                                    width: 84px;
+                                    Button {
+                                        width: 100%;
+                                        text: row.group == "system" ? "移回原组" : "移到系统";
+                                        clicked => { root.edit("move", i, -1); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: root.value-width;
+                                    if !row.header: MetricView {
+                                        preview: true;
+                                        metric: { kind: row.kind, id: row.id, index: row.index, label: "", value: row.format-index == 1, total: row.total };
+                                    }
+                                }
+                                Rectangle {
+                                    width: 94px;
+                                    if row.capacity: ComboBox {
+                                        width: 100%;
+                                        model: ["百分比", "数值"];
+                                        current-index <=> row.format-index;
+                                        selected(value) => {
+                                            root.edit(value == "数值" ? "value" : "percent", i, -1);
+                                        }
+                                    }
+                                }
+                                if !root.simple: Rectangle {
+                                    width: 68px;
+                                    if row.capacity: Switch {
+                                        checked <=> row.total;
+                                        toggled => { root.edit("total", i, -1); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 44px;
+                                    if !root.simple || !row.header: Switch {
+                                        checked <=> row.checked;
+                                        enabled: !row.locked;
+                                        toggled => { root.edit(row.header ? "group" : "toggle", i, -1); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
