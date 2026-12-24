@@ -1,0 +1,210 @@
+import "../../assets/remixicon.ttf";
+import { Theme } from "../../theme.slint";
+import { RuntimeStore, Storage, DisplayMetric, DimmEntry, DriveEntry, DiskIoEntry, GpuEntry } from "../../runtime_store.slint";
+
+export component MetricDivider inherits Rectangle {
+    width: 1px;
+    min-height: 12px;
+    Rectangle {
+        width: 1px;
+        height: 12px;
+        y: (parent.height - self.height) / 2;
+        background: Theme.text.with-alpha(0.3);
+    }
+}
+
+component CardRate inherits HorizontalLayout {
+    in property <bool> traffic;
+    in property <bool> second;
+    in property <string> rate;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    spacing: 2px;
+    if traffic: Text {
+        text: root.second ? "\u{ec5a}" : "\u{f250}";
+        font-family: "remixicon";
+        font-size: 11pt;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+    if !traffic: Text {
+        text: root.second ? "W" : "R";
+        color: root.second ? Theme.text-mid : Theme.sub-title;
+        font-size: 8.5pt;
+    }
+    Text {
+        text: root.rate;
+        horizontal-stretch: 1;
+        color: Theme.text-low;
+        font-size: 8.5pt;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// 样例决定宽度，数字增减只改变与标签之间的空白。
+component CompactValue inherits Rectangle {
+    in property <string> sample;
+    in property <string> value;
+    in property <color> ink: Theme.text-low;
+    width: ceil(measure.preferred-width / 1px) * 1px;
+    height: measure.preferred-height;
+    measure := Text { visible: false; text: root.sample; font-size: 9pt; }
+    Text {
+        text: root.value;
+        color: root.ink;
+        font-size: 9pt;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+export component MetricView inherits VerticalLayout {
+    in property <DisplayMetric> metric;
+    in property <bool> simple;
+    in property <bool> preview;
+    private property <string> kind: metric.kind;
+    private property <int> idx: metric.index;
+    private property <GpuEntry> gpu: RuntimeStore.monitored_gpus[idx];
+    private property <DimmEntry> dimm: RuntimeStore.dimms[idx];
+    private property <int> dimm-rate: kind == "dimm_speed" ? dimm.speed : dimm.maximum;
+    private property <DriveEntry> drive: RuntimeStore.monitored_drives[idx];
+    private property <DiskIoEntry> volume: RuntimeStore.monitored_disks[idx];
+    private property <bool> io: kind == "io" || kind == "drive_io" || kind == "volume_io";
+    private property <bool> missing: metric.id == "" ? false :
+        kind == "dimm_capacity" || kind == "dimm_temp" || kind == "dimm_speed" || kind == "dimm_max" ?
+            idx >= RuntimeStore.dimms.length || dimm.id != metric.id :
+        kind == "volume" || kind == "volume_io" ? idx >= RuntimeStore.monitored_disks.length || volume.id != metric.id :
+        kind == "space" || kind == "busy" || kind == "drive_temp" || kind == "health" || kind == "drive_io" ?
+            idx >= RuntimeStore.monitored_drives.length || drive.id != metric.id :
+            idx >= RuntimeStore.monitored_gpus.length || gpu.id != metric.id;
+    private property <float> usage: kind == "cpu" ? RuntimeStore.cpu_usage :
+        kind == "memory" ? RuntimeStore.memory_usage : kind == "commit" ? RuntimeStore.commit_usage :
+        kind == "disk" ? RuntimeStore.disk_usage : kind == "volume" ? volume.usage :
+        kind == "space" ? drive.usage : kind == "busy" ? drive.busy : kind == "gpu" ? gpu.usage :
+        kind == "vram" && gpu.capacity > 0 ? gpu.used * 100 / gpu.capacity : -1;
+    private property <int> temp: kind == "gpu_temp" ? gpu.temp : kind == "temp" ? RuntimeStore.cpu_temp : drive.temp;
+    private property <string> read: missing ? "--" : kind == "io" ? RuntimeStore.disk_total_read : kind == "drive_io" ? drive.read : volume.read;
+    private property <string> write: missing ? "--" : kind == "io" ? RuntimeStore.disk_total_write : kind == "drive_io" ? drive.write : volume.write;
+
+    function capacity(storage: Storage) -> string {
+        if root.usage < 0 || storage.total == "" { return "--"; }
+        if root.metric.value { return root.metric.total ? storage.combined : storage.used; }
+        return root.usage.to-fixed(1) + "%" + (root.metric.total ? " / " + storage.total : "");
+    }
+
+    function memory(used: float, total: float, decimals: bool) -> string {
+        if used < 0 || total <= 0 { return "--"; }
+        return (root.metric.value ? (decimals ? used.to-fixed(2) : floor(used).to-fixed(0)) : root.usage.to-fixed(1) + "%")
+            + (root.metric.total ? " / " + (decimals ? total.to-fixed(1) : floor(total).to-fixed(0)) : "")
+            + (root.metric.total || root.metric.value ? " GB" : "");
+    }
+
+    private property <string> reading: missing ? "--" :
+        kind == "dimm_capacity" ? (dimm.capacity <= 0 ? "--" : mod(dimm.capacity, 1024) == 0 ? (dimm.capacity / 1024).to-fixed(0) + " GB" : dimm.capacity + " MB") :
+        kind == "dimm_temp" ? (idx >= RuntimeStore.dimm_temps.length || RuntimeStore.dimm_temps[idx] < 0 ? "--" : RuntimeStore.dimm_temps[idx] + "°C") :
+        kind == "dimm_speed" || kind == "dimm_max" ? (dimm-rate <= 0 ? "--" : dimm-rate + " MT/s") :
+        kind == "hostname" ? RuntimeStore.computer_name :
+        kind == "clock" ? RuntimeStore.cpu_clock_text :
+        kind == "power" ? RuntimeStore.cpu_power_text :
+        kind == "fps" ? RuntimeStore.fps :
+        kind == "memory" ? (RuntimeStore.memory_total <= 0 ? "--" : memory(RuntimeStore.memory_used, RuntimeStore.installed_memory > 0 ? RuntimeStore.installed_memory : RuntimeStore.memory_total, false)) :
+        kind == "commit" ? memory(RuntimeStore.commit_used, RuntimeStore.commit_limit, false) :
+        kind == "disk" ? capacity(RuntimeStore.disk_storage) :
+        kind == "space" ? capacity(drive.storage) :
+        kind == "volume" ? capacity(volume.storage) :
+        kind == "vram" ? (gpu.capacity <= 0 && gpu.used >= 0 && metric.value ? "共享 " + gpu.used.to-fixed(2) + " GB" : memory(gpu.used, gpu.capacity, true)) :
+        kind == "gpu_clock" ? (gpu.clock < 0 ? "--" : gpu.clock + " MHz") :
+        kind == "gpu_power" ? (gpu.power < 0 ? "--" : gpu.power + " W") :
+        kind == "temp" || kind == "drive_temp" || kind == "gpu_temp" ? (temp < 0 ? "--" : temp + "°C") :
+        kind == "health" ? drive.health :
+        usage < 0 ? "--" : usage.to-fixed(1) + "%";
+    private property <color> ink: kind == "fps" ? Theme.text-low : reading == "--" ? Theme.text :
+        kind == "hostname" ? Theme.sub-title :
+        kind == "temp" || kind == "gpu_temp" ? (temp <= 75 ? Theme.text-low : temp <= 90 ? Theme.text-mid : Theme.text-high) :
+        kind == "drive_temp" ? (drive.critical > 0 && temp >= drive.critical ? Theme.text-high : drive.warning > 0 && temp >= drive.warning ? Theme.text-mid : Theme.text-low) :
+        kind == "health" ? (reading == "异常" || reading == "0%" ? Theme.text-high : Theme.text-low) :
+        kind == "cpu" || kind == "gpu" ? (usage > 50 ? Theme.text-high : usage > 20 ? Theme.text-mid : Theme.text-low) :
+        usage > 80 ? Theme.text-high : usage > 50 ? Theme.text-mid : Theme.text-low;
+
+    if preview: Text {
+        text: root.kind == "traffic" ? "↑ " + RuntimeStore.network_tx + "   ↓ " + RuntimeStore.network_rx :
+            root.io ? "R " + root.read + "   W " + root.write : root.reading;
+        font-size: 9pt;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    if simple && !preview && kind == "traffic": HorizontalLayout {
+        spacing: 5px;
+        for rate[i] in [RuntimeStore.network_tx, RuntimeStore.network_rx]: HorizontalLayout {
+            spacing: 2px;
+            Text {
+                text: i == 0 ? "\u{f250}" : "\u{ec5a}";
+                font-family: "remixicon";
+                font-size: 11pt;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+            CompactValue { sample: "999.99MB"; value: rate.replace-all(" ", ""); }
+        }
+    }
+    if simple && kind != "traffic": HorizontalLayout {
+        spacing: 3px;
+        if root.kind != "hostname": Text {
+            text: root.metric.label.replace-all("CPU ", "CPU").replace-all("GPU ", "GPU") + ":";
+            horizontal-alignment: right;
+            color: Theme.text;
+            font-size: 9pt;
+            vertical-alignment: center;
+        }
+        if !root.io: CompactValue {
+            sample: root.kind == "hostname" ? root.reading :
+                root.kind == "dimm_speed" || root.kind == "dimm_max" ? "99999MT/s" :
+                root.kind == "dimm_capacity" ? "9999GB" : root.kind == "dimm_temp" ? "100°C" :
+                root.kind == "clock" ? "9.99GHz" : root.kind == "gpu_clock" ? "9999MHz" :
+                root.kind == "power" || root.kind == "gpu_power" ? "1000W" :
+                root.kind == "temp" || root.kind == "gpu_temp" || root.kind == "drive_temp" ? "100°C" :
+                root.kind == "fps" ? "9999" : root.kind == "health" ? "100%" :
+                root.metric.value && root.kind == "vram" ? "共享99.99GB" :
+                root.metric.value && (root.kind == "memory" || root.kind == "commit") ? "9999GB" :
+                root.metric.value ? "999.99MB" : "99.9%";
+            value: root.kind == "hostname" ? root.reading :
+                root.reading == "100.0%" ? "100%" : root.reading.replace-all(" ", "");
+            ink: root.ink;
+        }
+        if root.io: HorizontalLayout {
+            spacing: 5px;
+            for rate[i] in [root.read, root.write]: HorizontalLayout {
+                spacing: 2px;
+                Text { text: i == 0 ? "R:" : "W:"; color: Theme.text; font-size: 9pt; vertical-alignment: center; }
+                CompactValue { sample: "999.99MB"; value: rate.replace-all(" ", ""); }
+            }
+        }
+    }
+    if !simple && !preview && !io && kind != "traffic": HorizontalLayout {
+        spacing: 4px;
+        if root.kind != "hostname": Text {
+            text: root.metric.label;
+            color: Theme.text;
+            font-size: 9pt;
+            overflow: elide;
+        }
+        Text {
+            min-width: min(self.preferred-width, 160px);
+            horizontal-stretch: 0;
+            text: root.reading;
+            color: root.ink;
+            font-size: 9pt;
+            horizontal-alignment: root.kind == "hostname" ? left : right;
+            overflow: elide;
+        }
+    }
+    if !simple && !preview && (io || kind == "traffic"): HorizontalLayout {
+        spacing: 4px;
+        CardRate { traffic: !root.io; rate: root.io ? root.read : RuntimeStore.network_tx; }
+        MetricDivider { }
+        CardRate { traffic: !root.io; second: true; rate: root.io ? root.write : RuntimeStore.network_rx; }
+    }
+}

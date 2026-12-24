@@ -1,7 +1,10 @@
 //! Windows 平台操作，按窗口、系统功能和命令执行分类。
 
 mod command;
+pub(crate) mod dimm;
+pub(crate) mod drive;
 pub(crate) mod fps;
+pub(crate) mod gpu;
 pub(crate) mod pawnio;
 mod system;
 mod window;

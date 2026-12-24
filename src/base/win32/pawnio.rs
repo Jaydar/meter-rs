@@ -1,4 +1,4 @@
-//! PawnIO 2.2.0，只读 CPU 温度和封装能耗。
+//! PawnIO 2.2.0，只读 CPU 温度、封装能耗和内存温度。
 use std::{ffi::c_char, fs, os::windows::fs::OpenOptionsExt, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -164,17 +164,21 @@ pub(crate) fn run_reader(id: u32) -> Result<()> {
 
 type Execute = unsafe extern "system" fn(HANDLE, *const c_char, *const u64, usize, *mut u64, usize, *mut usize) -> HRESULT;
 
-pub(crate) struct CpuSensor {
+struct Module {
     _library: Library,
     handle: HANDLE,
     execute: Execute,
     close: unsafe extern "system" fn(HANDLE) -> HRESULT,
+}
+
+pub(crate) struct CpuSensor {
+    module: Module,
     pci: Option<Owned<HANDLE>>,
     tj_max: u32,
     energy: Option<(Instant, u32, f32)>,
 }
 
-impl Drop for CpuSensor {
+impl Drop for Module {
     fn drop(&mut self) {
         let _ = unsafe { (self.close)(self.handle) };
     }
@@ -196,6 +200,17 @@ impl CpuSensor {
             b"GenuineIntel" if cpu.eax >= 6 && __cpuid(6).eax & (1 << 6) != 0 => (include_bytes!("../../../resources/pawnio/IntelMSR.bin"), None),
             _ => bail!("当前处理器不支持读取 CPU 封装温度"),
         };
+        let mut sensor = Self { module: Module::load(blob)?, pci, tj_max: 0, energy: None };
+        if sensor.pci.is_none() {
+            sensor.tj_max = (sensor.read(intel::IA32_TEMPERATURE_TARGET)? >> 16) & 0xff;
+            ensure!((50..=125).contains(&sensor.tj_max), "Intel TjMax 无效");
+        }
+        Ok(sensor)
+    }
+}
+
+impl Module {
+    fn load(blob: &[u8]) -> Result<Self> {
         // 函数指针与官方 PawnIOLib.h 一致，库的寿命覆盖句柄关闭操作。
         unsafe {
             let lib = Library::new(library_path()?).context("请重新开启 CPU 温度或功耗以安装 PawnIO")?;
@@ -205,16 +220,87 @@ impl CpuSensor {
             let close = *lib.get::<unsafe extern "system" fn(HANDLE) -> HRESULT>(b"pawnio_close")?;
             let mut handle = HANDLE::default();
             open(&mut handle).ok().context("无法连接 PawnIO，请检查驱动状态和访问权限")?;
-            let mut sensor = Self { handle, execute, close, pci, tj_max: 0, energy: None, _library: lib };
-            load(handle, blob.as_ptr(), blob.len()).ok().context("加载 PawnIO CPU 模块失败")?;
-            if sensor.pci.is_none() {
-                sensor.tj_max = (sensor.read(intel::IA32_TEMPERATURE_TARGET)? >> 16) & 0xff;
-                ensure!((50..=125).contains(&sensor.tj_max), "Intel TjMax 无效");
-            }
-            Ok(sensor)
+            let module = Self { handle, execute, close, _library: lib };
+            load(handle, blob.as_ptr(), blob.len()).ok().context("加载 PawnIO 模块失败")?;
+            Ok(module)
         }
     }
+}
 
+pub(crate) struct DimmSensor {
+    module: Module,
+    bus: Owned<HANDLE>,
+    addresses: Option<Vec<u64>>,
+    ddr5: bool,
+}
+
+impl DimmSensor {
+    pub(crate) fn open(generation: i32) -> Result<Self> {
+        ensure!(matches!(generation, 26 | 34), "仅支持 DDR4 和 DDR5");
+        let cpu = std::arch::x86_64::__cpuid(0);
+        let blob: &[u8] = match &cpu.ebx.to_le_bytes() {
+            b"Auth" => include_bytes!("../../../resources/pawnio/SmbusPIIX4.bin"),
+            b"Genu" => include_bytes!("../../../resources/pawnio/SmbusI801.bin"),
+            _ => bail!("未知 SMBus 控制器"),
+        };
+        let bus = unsafe { Owned::new(CreateMutexW(None, false, w!("Global\\Access_SMBUS"))?) };
+        Ok(Self { module: Module::load(blob)?, bus, addresses: None, ddr5: generation == 34 })
+    }
+
+    // 只读 Byte Data / Word Data，不切换 SPD 页，不写传感器配置。
+    fn read(&self, address: u64, register: u64, protocol: u64) -> Option<u16> {
+        let input = [address, 1, register, protocol, 0, 0, 0, 0, 0];
+        let mut output = [0; 5];
+        let mut count = 0;
+        unsafe {
+            (self.module.execute)(self.module.handle, c"ioctl_smbus_xfer".as_ptr(), input.as_ptr(), input.len(),
+                output.as_mut_ptr(), output.len(), &mut count).ok().ok()?;
+        }
+        (count > 0).then_some(output[0] as u16)
+    }
+
+    pub(crate) fn sample(&mut self, temps: &mut [i32]) {
+        if !matches!(unsafe { WaitForSingleObject(*self.bus, 10) }, WAIT_OBJECT_0 | WAIT_ABANDONED) { return; }
+        if self.addresses.is_none() {
+            let start = if self.ddr5 { 0x50 } else { 0x18 };
+            self.addresses = Some((start..start + 8).filter(|&addr| {
+                if self.ddr5 {
+                    self.read(addr, 0, 3) == Some(0x1851)
+                } else {
+                    matches!(self.read(addr, 7, 3), Some(id) if id & 0xff == 0x22)
+                }
+            }).collect());
+        }
+        // 数量不符时不按顺序猜测缺失的传感器。
+        if let Some(addresses) = self.addresses.as_ref().filter(|a| a.len() == temps.len()) {
+            for (&addr, temp) in addresses.iter().zip(temps) {
+                let raw = if self.ddr5 {
+                    if !self.read(addr, 5, 2).is_some_and(|v| v & 2 != 0) || self.read(addr, 0x1a, 2) != Some(0) { continue; }
+                    self.read(addr, 0x31, 3).map(|v| v & 0x1ffc)
+                } else {
+                    self.read(addr, 5, 3).map(|v| v.swap_bytes() & 0x1fff)
+                };
+                if let Some(value @ 0..=2000) = raw { *temp = (value as i32 + 8) / 16; }
+            }
+        }
+        unsafe { let _ = ReleaseMutex(*self.bus); }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "需要 PawnIO 和可访问的内存温度传感器"]
+fn live_dimm_temperatures() -> Result<()> {
+    let modules = crate::win32::dimm::enumerate();
+    let mut sensor = DimmSensor::open(modules.first().context("未发现内存")?.generation)?;
+    let mut temps = vec![-1; modules.len()];
+    sensor.sample(&mut temps);
+    println!("SMBus: {:?}, 温度: {temps:?}", sensor.addresses);
+    ensure!(temps.iter().any(|&v| v >= 0), "未取得内存温度");
+    Ok(())
+}
+
+impl CpuSensor {
     fn read(&self, address: u32) -> Result<u32> {
         let mut value = 0u64;
         let mut count = 0;
@@ -224,7 +310,7 @@ impl CpuSensor {
             if let Some(lock) = smn {
                 ensure!(matches!(WaitForSingleObject(**lock, 50), WAIT_OBJECT_0 | WAIT_ABANDONED), "PCI 正忙");
             }
-            let status = (self.execute)(self.handle, name.as_ptr(), &u64::from(address), 1, &mut value, 1, &mut count);
+            let status = (self.module.execute)(self.module.handle, name.as_ptr(), &u64::from(address), 1, &mut value, 1, &mut count);
             if let Some(lock) = smn {
                 ReleaseMutex(**lock)?;
             }
