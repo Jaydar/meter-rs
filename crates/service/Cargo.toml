@@ -1,0 +1,19 @@
+[package]
+name = "monix-service"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monix-core = { workspace = true, features = ["runtime"] }
+anyhow.workspace = true
+libloading.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "macros", "sync", "time", "io-util"] }
+windows-sys = { workspace = true, features = [
+    "Win32_Security", "Win32_System_Services", "Win32_System_RemoteDesktop",
+    "Win32_System_Pipes", "Win32_System_Threading",
+] }
+windows = { workspace = true, features = [
+    "Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_Etw",
+    "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell",
+] }

@@ -1,4 +1,4 @@
-﻿# Meter RS
+# Monix
 
 一个用 Rust + Slint 写的 Windows 桌面监控小工具。
 
@@ -67,24 +67,28 @@ cargo run -- --page about
 
 ## 代码结构
 
-- `src/main.rs`：解析启动参数、选择页面、运行 UI 事件循环和处理启动失败。
-- `src/ui.rs`：页面缓存、主题同步和业务数据到页面数据的转换。
-- `src/view/`：各页面的事件和数据展示。
-- `src/base/logic/`：按 `network`、`route`、`port_proxy` 分类的查询、修改及参数校验，`logic.rs` 统一导出。
-- `src/base/win32/window.rs`：窗口创建钩子、App 任务栏保护、页面跨屏 DPI 修补、定位和菜单配色。
-- `src/base/win32/system.rs`：电源、内存清理、资源管理器和开机自启。
-- `src/base/win32/command.rs`：PowerShell 查询命令和按次请求 UAC 的修改命令，`win32.rs` 统一导出。
-- `src/base/tools.rs`：SVG 转 ICO 等通用工具。
+- `crates/core/`：共享通信协议、内存条信息、线程调度、PawnIO 路径和差分还原。
+- `crates/service/`：服务端、FPS、硬件采集；库供便携版调用，二进制供独立部署。
+- `crates/packer/`：差分打包及验证工具。
+- `crates/app/src/main.rs`：解析启动参数、选择页面、运行 UI 事件循环和处理启动失败。
+- `crates/app/src/ui.rs`：页面缓存、主题同步和业务数据到页面数据的转换。
+- `crates/app/src/view/`：各页面的事件和数据展示。
+- `crates/app/src/base/logic/`：按 `network`、`route`、`port_proxy` 分类的查询、修改及参数校验，`logic.rs` 统一导出。
+- `crates/app/src/base/win32/window.rs`：窗口创建钩子、App 任务栏保护、页面跨屏 DPI 修补、定位和菜单配色。
+- `crates/app/src/base/win32/system.rs`：电源、内存清理、资源管理器和开机自启。
+- `crates/app/src/base/win32/command.rs`：PowerShell 查询命令和按次请求 UAC 的修改命令，`win32.rs` 统一导出。
+- `crates/app/src/base/tools.rs`：SVG 转 ICO 等通用工具。
 
 页面调用 `logic` 处理业务，通过 `win32` 操作系统窗口；业务层不直接操作页面。
 
 ## 构建
 
 ```bash
-cargo build-win
+cargo pack
 ```
 
-如果你已经编译好了可执行文件，直接双击 `meter-rs.exe` 就行。
+发布文件为 `target/dist/monix-rs.exe`。调试打包使用 `cargo pack-debug`，输出为 `target/debug/delta-probe/monix-rs.exe`。
+便携版不写配置和日志，右键选择「安装应用」可在当前目录或指定目录展开程序、服务和资源，保留当前设置。普通 `cargo run` 是开发版，不含差分安装包。
 
 ## 环境变量
 
@@ -135,4 +139,4 @@ RUST_LOG=trace cargo run
 ```
 
 
-日志会同时输出到控制台和 `meter-rs.log`。
+日志会同时输出到控制台和 `monix.log`。

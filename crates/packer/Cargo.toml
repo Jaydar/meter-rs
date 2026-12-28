@@ -1,0 +1,12 @@
+[package]
+name = "monix-packer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bsdiff.workspace = true
+brotli = "8"
+monix-core = { workspace = true, features = ["delta"] }
+sha2.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
