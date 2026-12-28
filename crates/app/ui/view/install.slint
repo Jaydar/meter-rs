@@ -1,0 +1,32 @@
+import { Button, LineEdit, Palette, Spinner } from "std-widgets.slint";
+import { Page } from "widget/page.slint";
+
+export component InstallWindow inherits Page {
+    title: "安装 Monix";
+    width: 500px;
+    height: 265px;
+    background: Palette.background;
+    in-out property <string> directory;
+    in property <string> message;
+    in property <bool> busy;
+    callback install();
+    callback cancel();
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text { text: "安装目录"; font-weight: 600; }
+        LineEdit { text <=> root.directory; enabled: !root.busy; }
+        Text {
+            text: "保留当前设置、开机自启和服务状态。安装成功后将启动安装版，并移除原便携文件。";
+            wrap: word-wrap;
+        }
+        Text { text: root.message; wrap: word-wrap; vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {}
+            Button { text: "取消"; enabled: !root.busy; clicked => { root.cancel(); } }
+            Button { text: "安装"; primary: true; enabled: !root.busy && root.directory != ""; clicked => { root.install(); } }
+            if root.busy: Spinner { width: 18px; height: 18px; indeterminate: true; }
+        }
+    }
+}

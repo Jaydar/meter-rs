@@ -17,28 +17,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: >-
-            mingw-w64-x86_64-gcc
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc,x86_64-pc-windows-gnu
-
-      - name: Add MinGW to PATH
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
+          targets: x86_64-pc-windows-msvc
 
       - name: Read package info from Cargo.toml
         id: package
         shell: powershell
         run: |
-          $name = (Select-String -Path Cargo.toml -Pattern '^name\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $name = (Select-String -Path crates/app/Cargo.toml -Pattern '^name\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "version=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -54,16 +42,9 @@ jobs:
           if (-not $rc) { throw 'rc.exe not found in Windows SDK' }
           "RC_PATH=$rc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Build both Windows targets
+      - name: Build Monix for Windows MSVC
         shell: powershell
-        run: cargo build-win
-
-      - name: Prepare release assets
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target\x86_64-pc-windows-msvc\release\meter-rs.exe dist\meter-rs_msvs.exe
-          Copy-Item target\x86_64-pc-windows-gnu\release\meter-rs.exe dist\meter-rs_gnu.exe
+        run: cargo pack
 
       - name: Publish rolling release
         uses: ncipollo/release-action@v1
@@ -75,4 +56,4 @@ jobs:
           allowUpdates: true
           removeArtifacts: true
           replacesArtifacts: true
-          artifacts: dist/meter-rs_msvs.exe,dist/meter-rs_gnu.exe
+          artifacts: target/dist/monix-rs.exe

@@ -1,0 +1,62 @@
+import { MetricView, MetricDivider } from "metric.slint";
+import { Theme } from "../../theme.slint";
+import { ConfigStore } from "../../config_store.slint";
+import { RuntimeStore } from "../../runtime_store.slint";
+
+export component SimpleWidget inherits Rectangle {
+    background: Theme.window-bg.with-alpha(ConfigStore.window_opacity);
+    border-radius: 5px;
+    preferred-width: simple_layout.preferred-width;
+    preferred-height: 30px;
+    width: simple_layout.preferred-width;
+    height: 30px;
+    clip: true;
+
+    callback win_move(length, length);
+    callback win_move_up();
+    callback show_context_menu();
+
+    simple_layout := FlexboxLayout {
+        flex-direction: FlexboxLayoutDirection.row;
+        flex-wrap: FlexboxLayoutWrap.no-wrap;
+        height: root.height;
+        alignment: stretch;
+
+        TouchArea {
+            height: root.height;
+            mouse-cursor: MouseCursor.move;
+
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                    root.win_move_up();
+                }
+
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                    root.show_context_menu();
+                }
+            }
+
+            moved => {
+                root.win_move(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+
+            simple_items := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: FlexboxLayoutWrap.no-wrap;
+                height: root.height;
+                padding-left: 5px;
+                padding-right: 5px;
+                spacing: 5px;
+                alignment: center;
+                cross-axis-alignment: center;
+
+                if RuntimeStore.compact.length == 0: Text { text: "Monix"; color: Theme.title; font-size: 9pt; }
+                for item[i] in RuntimeStore.compact: HorizontalLayout {
+                    spacing: 5px;
+                    if i > 0: MetricDivider { }
+                    MetricView { metric: item; simple: true; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,97 @@
+import { Theme } from "../../theme.slint";
+import { ConfigStore } from "../../config_store.slint";
+import { RuntimeStore } from "../../runtime_store.slint";
+
+import { MetricView } from "metric.slint";
+
+export component NormalWidget inherits Rectangle {
+    background: Theme.window-bg.with-alpha(ConfigStore.window_opacity);
+    border-radius: 10px;
+    preferred-width: 200px;
+    preferred-height: normal_mode.preferred-height;
+    width: 200px;
+    height: normal_mode.preferred-height;
+    clip: true;
+
+    callback win_move(length, length);
+    callback win_move_up();
+    callback show_context_menu();
+
+    normal_mode := FlexboxLayout {
+        flex-direction: FlexboxLayoutDirection.column;
+        flex-wrap: FlexboxLayoutWrap.no-wrap;
+        alignment: stretch;
+        width: 200px;
+        padding: 10px;
+        spacing: 8px;
+
+        TouchArea {
+            width: 100%;
+            height: title_text.preferred-height;
+
+            mouse-cursor: MouseCursor.move;
+
+            moved => {
+                root.win_move(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                    root.win_move_up();
+                }
+
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                    root.show_context_menu();
+                }
+            }
+
+            title_text := Text {
+                width: 100%;
+                text: "Monix";
+                color: Theme.title;
+                font-size: 12pt;
+                font-weight: 800;
+                horizontal-alignment: center;
+                letter-spacing: 2px;
+            }
+        }
+
+        TouchArea {
+            width: 100%;
+            height: normal_layout.preferred-height;
+
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                    root.show_context_menu();
+                }
+            }
+
+            normal_layout := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.column;
+                flex-wrap: FlexboxLayoutWrap.no-wrap;
+                alignment: stretch;
+                spacing: 8px;
+
+                for card in RuntimeStore.cards: Rectangle {
+                    width: 100%;
+                    height: body.preferred-height;
+                    border-radius: 8px;
+                    background: Theme.card-bg;
+
+                    body := VerticalLayout {
+                        width: 180px;
+                        padding: 10px;
+                        spacing: 3px;
+                        if card.title != "": Text {
+                            text: card.title;
+                            color: Theme.sub-title;
+                            font-size: 9pt;
+                            overflow: elide;
+                        }
+                        for item in card.metrics: MetricView { metric: item; }
+                    }
+                }
+            }
+        }
+    }
+}
